@@ -71,6 +71,21 @@ to request that layout explicitly. Add `--no-handout` if you already have an exa
 booklet. For a short quiz, `--include-questions` puts the questions and choices
 below the grid. If they do not fit, the command reports a validation error.
 
+Use `--inline-bubbles` on `setup`, `build-sheets`, or `demo` to put a labeled circle or
+square beside each choice. [Preview the inline sample](../example/quickstart/inline.pdf).
+
+    bubblesheet demo --project exams/inline-practice --inline-bubbles
+
+Each question stays with its choices. Longer exams span multiple pages with the
+same page count for every student. Scan or upload every page. For a question
+too large for one page, shorten it or switch to a separate booklet. Add
+`--no-handout` on `setup` or `build-sheets` to skip the extra booklet.
+
+Reprints preserve inline placement. Choose the layout **before** printing or
+deploying. Switching between inline and a grid changes the form ID, so old
+scans need their original project. Use `--no-questions` or `--include-questions`
+to switch back to a grid when building a new exam.
+
 After deployment, add `--submit-qr` to `build-sheets` for a private copy with
 personal upload codes. This uses the current grading layout and matches students
 to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
@@ -79,6 +94,7 @@ to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
 |---|---|
 | `bubblesheet build-sheets --project exams/unit3 --submit-qr --no-questions` | `sheets-submit.pdf` |
 | `bubblesheet build-sheets --project exams/unit3 --submit-qr --include-questions` | `quiz-submit.pdf` |
+| `bubblesheet build-sheets --project exams/inline-practice --submit-qr --inline-bubbles` (after deploying an inline exam) | `quiz-submit.pdf` |
 
 Print single-sided at 100%. Give each student only their own pages. Anyone
 holding a page can access its personal link. Students scan **SCAN ME to submit**

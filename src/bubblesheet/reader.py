@@ -320,6 +320,9 @@ def key_indexes(q, value):
 
 
 def save_crop(page, q, path):
+    if "top" in q:  # Inline choices can wrap and occupy several rows.
+        cv2.imwrite(str(path), page[int(q["top"] * PX):int(q["bottom"] * PX), int(9 * PX):-int(9 * PX)])
+        return
     xs = [b[0] for b in q["bubbles"]]
     y = q["bubbles"][0][1]
     x0, x1 = int((xs[0] - 14) * PX), int((xs[-1] + 5) * PX)
@@ -337,8 +340,9 @@ def save_overlay(page, layout, questions, decisions, path):
             ok = picked is not None and j in picked and issue is None
             cv2.circle(img, (int(x * PX), int(y * PX)), r, (0, 160, 0) if ok else (0, 110, 255), 3)
         if issue:
-            x, y = q["bubbles"][0]
-            cv2.putText(img, issue, (int((q["bubbles"][-1][0] + 4) * PX), int(y * PX) + 6),
+            x, y = q["bubbles"][-1]
+            x, y = (16, q["top"] + 12) if "top" in q else (x + 4, y)
+            cv2.putText(img, issue, (int(x * PX), int(y * PX) + 6),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA)
     cv2.imwrite(str(path), img, [cv2.IMWRITE_JPEG_QUALITY, 80])
 

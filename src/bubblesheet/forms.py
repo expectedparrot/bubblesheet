@@ -71,7 +71,10 @@ def printed_questions(layout, sid):
         q = pool[entry["question_name"]]
         order = entry["option_order"]
         labels = list(string.ascii_uppercase[:len(order)]) if layout["randomization"]["shuffle_options"] else q["labels"]
-        printed.append(dict(q, number=slot["number"], page=slot["page"], bubbles=slot["bubbles"][:len(order)],
+        # Inline coordinates depend on the assigned question and its choice order.
+        position = slot.copy()
+        position["bubbles"] = entry["bubbles"] if "bubbles" in entry else slot["bubbles"][:len(order)]
+        printed.append(dict(q, **position,
                             labels=labels, options=[q["options"][i] for i in order], option_order=order))
     return printed
 

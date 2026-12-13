@@ -71,6 +71,10 @@ Tell the instructor:
 - The default `--no-questions` layout keeps questions in `sheets/questions.pdf`.
   Use `--no-handout` to skip generating that booklet. For a short quiz, add
   `--include-questions` to `setup` or `build-sheets` to print the questions below the grid.
+- For marks beside the choices, use `--inline-bubbles` on `setup` or `build-sheets`.
+  Skip the extra booklet with `--no-handout`. Tell students to submit every page.
+  Keep the original layout once sheets have been printed or deployed. Switching
+  between inline bubbles and a grid changes the form ID.
 - Circles are choose-one, squares are choose-all-that-apply.
 - Suggest `bubblesheet simulate --project DIR --phone` if they want to see the reader tested on fake
   photos first. `silent_errors` in its result must be 0.
@@ -102,7 +106,8 @@ Students photograph the sheet lying flat with all four corner squares in the pic
 
 If personal QR codes are requested, run `bubblesheet build-sheets --project exams/unit3 --submit-qr`
 after deploying. Use `--no-questions` for `sheets/sheets-submit.pdf` or `--include-questions`
-for `sheets/quiz-submit.pdf`. Keep these PDFs private just like `upload/links.csv`. Students scan
+for `sheets/quiz-submit.pdf`. For an inline exam, omit the placement flags to keep the
+inline layout in `sheets/quiz-submit.pdf`. Keep these PDFs private just like `upload/links.csv`. Students scan
 **SCAN ME to submit** and keep both codes and all four corners visible in the photo.
 
 After the exam:

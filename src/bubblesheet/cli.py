@@ -99,7 +99,7 @@ def cmd_demo(a, pr):
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
         args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
-                "--shuffle-questions", "--shuffle-options", "--include-questions"]
+                "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
         for name in ("survey", "roster", "key"):
             path = stack.enter_context(resources.as_file(inputs.joinpath(name + ".json")))
             args.extend(["--" + name, str(path)])
@@ -237,7 +237,7 @@ def _submission_sheets(pr, include_questions):
     pdf = pr.path("sheets", "quiz-submit.pdf" if include_questions else "sheets-submit.pdf")
     sheets.write_sheets(layout, pdf, include_questions, links)
     return {"files": {"sheets": str(pdf)}, "form_id": layout["survey_id"],
-            "questions_on_sheet": include_questions,
+            "questions_on_sheet": include_questions, "inline_bubbles": "inline_blocks" in layout,
             "sheets_to_print": len(roster) * layout["n_pages"],
             "print_instructions": "Print single-sided at 100%. Personal links are private. Give each student only their own pages.",
             "next_steps": pr.status()["next_steps"]}, []
@@ -246,26 +246,33 @@ def _submission_sheets(pr, include_questions):
 def cmd_build_sheets(a, pr):
     from . import sheets
     old = pr.load("sheets", "layout.json")
+    was_inline = bool(old and "inline_blocks" in old)
+    placement = a.placement or ("inline" if was_inline else "grid")
+    inline = placement == "inline"
+    include = placement != "grid"
     design = settings((old or {}).get("randomization"), a.shuffle_questions, a.shuffle_options,
                       a.sample, a.seed, a.no_randomization)
     if a.submit_qr:
+        if inline != was_inline:
+            raise BubbleError("VALIDATION_ERROR", "--submit-qr cannot change bubble positions. "
+                              "Choose the layout before creating and deploying the upload survey.", exit_code=EXIT_VALIDATION)
         if design != (old or {}).get("randomization"):
             raise BubbleError("VALIDATION_ERROR", "--submit-qr reprints the existing assignments. "
                              "Build the new forms before deployment.", exit_code=EXIT_VALIDATION)
         if a.paper:
             raise BubbleError("USAGE_ERROR", "--submit-qr uses the existing layout. Omit --paper.",
                               exit_code=EXIT_USAGE)
-        return _submission_sheets(pr, a.include_questions)
+        return _submission_sheets(pr, include)
     survey = pr.load("survey.json", required="Run: bubblesheet import-survey --survey FILE")
     students = pr.load("roster.json", required="Run: bubblesheet import-roster --roster FILE")
     paper = a.paper or pr.meta.get("paper") or "letter"
     data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
-                        handout=not a.no_handout, include_questions=a.include_questions, randomization=design)
+                        handout=not a.no_handout, include_questions=include, randomization=design, inline_bubbles=inline)
     pr.update_meta(paper=paper)
     warnings = []
     if design:
         data["files"]["form_keys"] = _form_keys(pr, pr.layout(), pr.load("key.json", default={}))
-    if design and not a.include_questions and a.no_handout:
+    if design and not include and a.no_handout:
         warnings.append("No personalized handouts generated. Supply each student the exact order from sheets/layout.json.")
     if old and old["survey_id"] != data["form_id"]:
         warnings.append(f"the form changed ({old['survey_id']} -> {data['form_id']}): sheets printed earlier "
@@ -277,7 +284,9 @@ def cmd_build_sheets(a, pr):
     if pr.path("results", "raw.json").exists():
         warnings.append("results/ holds a reading made with the previous sheets")
     data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
-    if design and not a.no_handout:
+    if inline:
+        data["print_instructions"] += " Fill the bubbles beside the choices. Scan every page."
+    elif design and not a.no_handout:
         data["print_instructions"] += " Match each personalized handout to the student ID and form on the sheet."
     data["next_steps"] = pr.status()["next_steps"]
     return data, warnings
@@ -462,7 +471,7 @@ def cmd_setup(a, pr):
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
     run("build-sheets", cmd_build_sheets, paper=a.paper, no_handout=a.no_handout,
-        submit_qr=False, include_questions=a.include_questions, shuffle_questions=a.shuffle_questions,
+        submit_qr=False, placement=a.placement, shuffle_questions=a.shuffle_questions,
         shuffle_options=a.shuffle_options, sample=a.sample, seed=a.seed, no_randomization=a.no_randomization)
     if not a.no_upload_survey:
         run("build-upload-survey", cmd_build_upload_survey)
@@ -530,17 +539,19 @@ def build_parser():
         sp.add_argument("--seed", type=int, help="Reproducible print seed. Saved automatically with the layout.")
         sp.add_argument("--no-randomization", action="store_true", help="Reset a randomized project to the full survey in order.")
         placement = sp.add_mutually_exclusive_group()
-        placement.add_argument("--include-questions", action="store_true",
+        placement.add_argument("--inline-bubbles", dest="placement", action="store_const", const="inline",
+                               help="Print each bubble beside its answer choice. Scan every page.")
+        placement.add_argument("--include-questions", dest="placement", action="store_const", const="combined",
                                help="Print a short quiz below the answer grid if it fits on one page.")
-        placement.add_argument("--no-questions", dest="include_questions", action="store_false",
+        placement.add_argument("--no-questions", dest="placement", action="store_const", const="grid",
                                help="Print only the answer grid on the sheet (default).")
-        sp.set_defaults(include_questions=False)
         sp.add_argument("--no-handout", action="store_true", help="Skip generating the separate questions.pdf.")
 
     add("commands", cmd_commands)
     add("guide", cmd_guide).add_argument("--exam", action="store_true", help="Show instructions for a real exam.")
     demo = sub.add_parser("demo", help=summaries["demo"], description=summaries["demo"])
     demo.add_argument("--project", default="exams/first-run", help="New folder for the practice exam.")
+    demo.add_argument("--inline-bubbles", action="store_true", help="Print each bubble beside its answer choice.")
     demo.set_defaults(fn=cmd_demo)
     add("status", cmd_status)
     sp = add("setup", cmd_setup)

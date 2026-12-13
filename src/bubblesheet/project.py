@@ -55,7 +55,9 @@ class Project:
     @staticmethod
     def corrections_file(layout):
         # Printed letters have meaning only within a particular permutation.
-        return f"corrections-{layout['survey_id']}.json" if "forms" in layout else "corrections.json"
+        if "forms" in layout or "inline_blocks" in layout:
+            return f"corrections-{layout['survey_id']}.json"
+        return "corrections.json"
 
     # ---- where things stand, and what to do next
     def status(self):
@@ -79,6 +81,7 @@ class Project:
             "sheets_out_of_date": stale,
             "form_id": layout["survey_id"] if layout else None,
             "randomization": layout.get("randomization") if layout else None,
+            "inline_bubbles": bool(layout and "inline_blocks" in layout),
             "pages_per_student": layout["n_pages"] if layout else None,
             "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
             "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),

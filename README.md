@@ -7,7 +7,7 @@ Turn an EDSL survey into personalized paper exams. Grade scans locally or collec
 
 ![The practice run starts with three personalized quizzes. BubbleSheet flags a blank on a simulated scan. After you confirm the blank, the gradebook shows scores of 1/5, 2/5 and 4/5.](docs/practice.png)
 
-[See a three-student sample PDF](example/quickstart/sample.pdf) · [Read the guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
+[Sample with inline bubbles](example/quickstart/inline.pdf) · [Sample with an answer grid](example/quickstart/sample.pdf) · [Guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
 
 ## Start with your coding agent
 
@@ -42,12 +42,15 @@ Use only fictional data. Don't publish anything or ask for an API key.
 
 | What you want | Try saying this to your agent |
 |---|---|
-| A short quiz | “Put the five questions and answer bubbles on one page. Show me the PDF before I print.” |
+| Bubbles next to each choice | “Use inline bubbles so students mark their answers right beside the choices. Show me the PDF before I print.” |
+| A short quiz with a grid | “Put the answer grid at the top and the five questions below it.” |
 | A long exam | “Make a separate question booklet and answer sheet for each student. Use A4.” |
 | An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
 | Different versions | “Give each student 20 of my 40 questions. Shuffle both the questions and the choices.” |
 | A practice run | “Simulate phone photos, show me one flagged answer, and explain what happens if I leave it blank.” |
 | A revised key | “I found an error in the answer key. Update it and regrade the saved readings.” |
+
+With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
 
 The reader handles questions with fixed choices, including true/false and select-all questions. It skips open-ended responses. Ask your agent to list any skipped or unkeyed questions before printing.
 

@@ -14,6 +14,8 @@ Use a **new** project. If `exams/first-run` exists, choose an unused sibling suc
 bubblesheet demo --project exams/first-run
 ```
 
+If the instructor wants to mark answers beside each choice, add `--inline-bubbles` to the demo command. Otherwise the demo uses an answer grid above the questions.
+
 Check the receipt for three students, a pool of ten, five questions per student, and one page each. Confirm that `data.steps.build-upload-survey` lists three respondents. Explain that EDSL prepared an upload form locally and nothing has been published.
 
 Open `sheets/sheets.pdf` in a local viewer or give a clickable file link. Explain the bubbles, corner markers, and grading code. Compare two versions using the printed PDF and the instructor CSV at `data.steps.build-sheets.files.form_keys`. Show how one answer maps to two printed letters. Explain how a separate booklet works for a long exam.

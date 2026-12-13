@@ -87,10 +87,92 @@ class PrintUploadTest(unittest.TestCase):
                         self.assertEqual([line for line in page.get_text().splitlines() if line.startswith("Prompt")],
                                          [f"Prompt {entry['question_name'][1:]}" for entry in form])
         self.command("build-sheets", "--submit-qr", "--seed", "43", code=5)
+        self.command("build-sheets", "--submit-qr", "--inline-bubbles", code=5)
+        inline = self.command("build-sheets", "--inline-bubbles")
+        self.assertNotEqual(inline["form_id"], original["survey_id"])
+        self.command("build-sheets", "--submit-qr", code=5)
+        pr.update_meta(humanize={"uuid": "demo", "form_id": inline["form_id"]})
+        self.command("build-sheets", "--submit-qr", "--no-questions", code=5)
+        copy = self.command("build-sheets", "--submit-qr")
+        self.assertTrue(copy["inline_bubbles"])
+        with pymupdf.open(copy["files"]["sheets"]) as doc:
+            self.assertIn("Prompt", doc[0].get_text())
+            self.assertEqual(doc[0].get_links()[0]["uri"], urls[0])
+        self.assertEqual(self.command("read", copy["files"]["sheets"])["students_read"], 2)
         path.write_text(path.read_text().replace(urls[1], urls[0]))
         self.command("build-sheets", "--submit-qr", code=5)
         with pymupdf.open(pr.path("sheets", "sheets.pdf")) as doc:
             self.assertFalse(doc[0].get_links())
+
+    def test_inline_grading(self):
+        # Find target choices by their printed text and fill the letter immediately
+        # to the left. No layout coordinates or generated answer keys are used.
+        pr = self.project
+        questions = []
+        key = {}
+        for i in range(12):
+            name = f"q{i}"
+            choices = ["correct", "wrong", "other", "extra"]
+            if i % 3 == 0:
+                choices[-1] = "This distractor spans multiple lines. " * 5
+            multi = i % 2 == 1
+            questions.append(dict(question_name=name, question_text=f"Prompt {i}",
+                                  question_type="checkbox" if multi else "multiple_choice",
+                                  question_options=choices))
+            key[name] = ["correct", "other"] if multi else "correct"
+        pr.save({"questions": questions}, "survey.json")
+        pr.save(key, "key.json")
+        data = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster",
+                            str(pr.path("roster.json")), "--no-upload-survey", "--inline-bubbles",
+                            "--no-handout", "--shuffle-questions", "--shuffle-options", "--sample", "10",
+                            "--seed", "23", "--paper", "a4")["steps"]["build-sheets"]
+        self.assertTrue(data["inline_bubbles"] and data["questions_on_sheet"])
+        self.assertGreater(data["pages_per_student"], 1)
+        self.assertEqual(data["form_id"], self.command("build-sheets", "--no-handout")["form_id"])
+        scan = pr.path("filled.pdf")
+        with pymupdf.open(data["files"]["sheets"]) as doc:
+            self.assertEqual(len(doc), 2 * data["pages_per_student"])
+            for page in doc:
+                words = page.get_text("words")
+                self.assertIn("Prompt", page.get_text())
+                for j, word in enumerate(words):
+                    if word[4] == "Prompt":
+                        multi = int(words[j+1][4]) % 2
+                    if word[4] == "correct" or (word[4] == "other" and multi):
+                        x0, y0, x1, y1, label, *_ = words[j-1]
+                        self.assertIn(label, list("ABCD"))
+                        self.assertLess(x1, word[0])
+                        self.assertLess(abs(y0 - word[1]), 5)
+                        page.draw_circle(((x0+x1)/2, (y0+y1)/2), 6.5, fill=(0, 0, 0))
+            doc.select(list(reversed(range(len(doc)))))
+            doc.save(scan)
+        result = self.command("read", str(scan))
+        self.assertEqual(result["students_read"], 2)
+        self.assertEqual(result["answers_needing_review"], 0)
+        self.assertEqual(result["score_summary"]["min_percent"], 100)
+        grid = self.command("build-sheets", "--no-questions")
+        self.assertFalse(grid["inline_bubbles"])
+        self.assertEqual(self.command("read", str(scan))["students_read"], 0)
+
+    def test_inline_review_and_validation(self):
+        pr = self.project
+        self.command("build-sheets", "--inline-bubbles", "--include-questions", code=2)
+        data = self.command("build-sheets", "--inline-bubbles")
+        path = Path(data["files"]["sheets"])
+        self.command("read", str(path), "--overlays")
+        items = self.command("review")["items"]
+        self.assertEqual(len(items), 10)
+        crop = pymupdf.Pixmap(items[0]["image"])
+        self.assertGreater(crop.height, 200)  # Includes the prompt and both answer rows.
+        self.assertGreater(crop.width, 1400)
+        self.command("correct", "--student", "01", "--question", "1", "--answer", "D")
+        self.assertEqual(len(self.command("review")["items"]), 9)
+        original = path.read_bytes()
+        survey = pr.load("survey.json")
+        survey["questions"][0]["question_text"] = "Too long for one page. " * 400
+        pr.save(survey, "survey.json")
+        self.command("build-sheets", "--inline-bubbles", code=5)
+        self.assertEqual(original, path.read_bytes())
 
     def test_multiple_uploads(self):
         class File:
