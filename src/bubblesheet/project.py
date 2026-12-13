@@ -1,0 +1,127 @@
+"""One exam = one project folder. Every command reads and writes files here, so a
+later session (or another agent) can pick up from whatever is on disk.
+
+  project.json        title, paper, humanize details
+  survey.json         the EDSL survey being answered on paper
+  roster.json         [{"id", "name"}]
+  key.json            optional answer key
+  sheets/             sheets.pdf, layout.json, questions.pdf
+  upload/             upload_survey.json, agent_list.json, links.csv (personal links: sensitive)
+  uploads/            photos fetched from the upload survey (or copied in by hand), manifest.json
+  results/            raw.json, responses.csv, results.json, review.csv, missing.csv, problems.csv, ...
+  corrections.json    instructor-confirmed answers for reviewed items
+"""
+import json
+from pathlib import Path
+
+from .envelope import BubbleError, EXIT_NOT_FOUND
+
+
+class Project:
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def path(self, *parts):
+        return self.root.joinpath(*parts)
+
+    # ---- small json helpers
+    def load(self, *parts, default=None, required=None):
+        p = self.path(*parts)
+        if not p.exists():
+            if required:
+                raise BubbleError("NOT_READY", f"{p} does not exist yet", suggestion=required, exit_code=EXIT_NOT_FOUND)
+            return default
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    def save(self, data, *parts):
+        p = self.path(*parts)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(data, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+        return str(p)
+
+    @property
+    def meta(self):
+        return self.load("project.json", default={})
+
+    def update_meta(self, **kw):
+        meta = self.meta
+        meta.update(kw)
+        self.save(meta, "project.json")
+        return meta
+
+    def layout(self):
+        return self.load("sheets", "layout.json", required="Run: bubblesheet build-sheets")
+
+    @staticmethod
+    def corrections_file(layout):
+        # Printed letters have meaning only within a particular permutation.
+        return f"corrections-{layout['survey_id']}.json" if "forms" in layout else "corrections.json"
+
+    # ---- where things stand, and what to do next
+    def status(self):
+        meta = self.meta
+        layout = self.load("sheets", "layout.json")
+        survey, roster = self.load("survey.json"), self.load("roster.json")
+        raw = self.load("results", "raw.json")
+        uploads = self.path("uploads")
+        n_uploads = sum(1 for f in uploads.iterdir() if f.is_file() and f.name != "manifest.json") if uploads.exists() else 0
+        stale = bool(layout and survey and roster) and (
+            self.path("sheets", "layout.json").stat().st_mtime
+            < max(self.path("survey.json").stat().st_mtime, self.path("roster.json").stat().st_mtime))
+        s = {
+            "project": str(self.root),
+            "title": meta.get("title"),
+            "survey_imported": survey is not None,
+            "roster_imported": roster is not None,
+            "students": len(roster) if roster else 0,
+            "answer_key": self.path("key.json").exists(),
+            "sheets_built": layout is not None,
+            "sheets_out_of_date": stale,
+            "form_id": layout["survey_id"] if layout else None,
+            "randomization": layout.get("randomization") if layout else None,
+            "pages_per_student": layout["n_pages"] if layout else None,
+            "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
+            "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),
+            "humanize_uuid": meta.get("humanize", {}).get("uuid"),
+            "photos_in_uploads": n_uploads,
+            "read": raw is not None,
+        }
+        if raw:
+            pending = sum(len(v) for v in raw["issues"].values()) - len(
+                [k for k in self.load(self.corrections_file(layout), default={}) if _still_flagged(raw, k)])
+            s.update(students_read=len([p for p in raw["pages_seen"].values() if p]), answers_needing_review=pending)
+        s["next_steps"] = self._next(s)
+        return s
+
+    @staticmethod
+    def _next(s):
+        if not s["survey_imported"]:
+            return ["bubblesheet import-survey --survey SURVEY.json  (or: bubblesheet setup --survey ... --roster ...)"]
+        if not s["roster_imported"]:
+            return ["bubblesheet import-roster --roster ROSTER.json|csv"]
+        if not s["sheets_built"] or s["sheets_out_of_date"]:
+            return ["bubblesheet build-sheets"]
+        steps = []
+        if not s["answer_key"]:
+            steps.append("optional: bubblesheet import-key --key KEY.json")
+        if not s["read"]:
+            if not s["upload_survey_built"]:
+                steps.append("bubblesheet build-upload-survey  (skip if sheets will be scanned instead)")
+            elif not s["upload_survey_deployed"]:
+                steps.append("bubblesheet deploy  (needs an Expected Parrot API key; ask the instructor first)")
+            elif not s["photos_in_uploads"]:
+                steps.append("after students have uploaded: bubblesheet fetch")
+            if s["photos_in_uploads"]:
+                steps.append("bubblesheet read")
+            else:
+                steps.append("or, with a scanner: bubblesheet read SCAN.pdf")
+        elif s.get("answers_needing_review"):
+            steps.append("bubblesheet review  (then: bubblesheet correct --student ID --question N --answer B)")
+        else:
+            steps.append("done: results are in results/responses.csv and results/results.json")
+        return steps
+
+
+def _still_flagged(raw, key):
+    sid, _, name = key.partition("|")
+    return name in raw["issues"].get(sid, {})

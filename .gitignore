@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.egg-info/
+/build/
+/dist/
+.env
+.env.*
+.DS_Store
+/bubblesheet-cli.zip
+/exams/
+upload/links.csv
+sheets/sheets-submit.pdf
+sheets/quiz-submit.pdf
+grading/forms-*.csv

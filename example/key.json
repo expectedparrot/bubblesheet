@@ -1,0 +1,57 @@
+{
+ "q1": "Third choice",
+ "q2": "Second choice",
+ "q3": "Fourth choice",
+ "q4": "First choice",
+ "q5": "True",
+ "q6": "First choice",
+ "q7": "Third choice",
+ "q8": [
+  "Option 1",
+  "Option 5"
+ ],
+ "q9": "Second choice",
+ "q10": "True",
+ "q11": "First choice",
+ "q12": "Fourth choice",
+ "q13": "Fourth choice",
+ "q14": "First choice",
+ "q15": "True",
+ "q16": [
+  "Option 1",
+  "Option 4"
+ ],
+ "q17": "First choice",
+ "q18": "First choice",
+ "q19": "Second choice",
+ "q20": "True",
+ "q21": "Fourth choice",
+ "q22": "First choice",
+ "q23": "Second choice",
+ "q24": [
+  "Option 1",
+  "Option 2"
+ ],
+ "q25": "False",
+ "q26": "Fourth choice",
+ "q27": "Second choice",
+ "q28": "First choice",
+ "q29": "Third choice",
+ "q30": "True",
+ "q31": "First choice",
+ "q32": [
+  "Option 2",
+  "Option 5"
+ ],
+ "q33": "Third choice",
+ "q34": "First choice",
+ "q35": "True",
+ "q36": "First choice",
+ "q37": "Second choice",
+ "q38": "Fourth choice",
+ "q39": "Fourth choice",
+ "q40": [
+  "Option 3",
+  "Option 4"
+ ]
+}

@@ -1,0 +1,153 @@
+# BubbleSheet command reference
+
+[Start with a coding agent](../README.md) · [Run the guided demo](../skills/bubblesheet/FIRST_RUN.md)
+
+## Install
+
+Install directly from GitHub with uv and Git. Run the CLI from any directory where you want to keep your exams.
+
+```sh
+uv tool install --python 3.12 "bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+bubblesheet guide
+```
+
+With pip in an isolated Python 3.12 environment, use `python -m pip install "bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"`. If Git is unavailable, replace the URL including `git+` with `https://github.com/expectedparrot/bubblesheet/archive/refs/heads/main.zip` in the installer command.
+
+The `humanize` extra includes EDSL for building the upload survey. The `heic` extra reads HEIC photos. For local scans only, omit the extras and use `setup --no-upload-survey`. The demo, guides and practice data come with the base CLI.
+
+Run `bubblesheet guide` for the interactive walkthrough, `bubblesheet demo --project exams/first-run` for a fresh practice exam, and `bubblesheet guide --exam` for the real exam workflow.
+
+Local setup, simulation and grading need no API key. Set `EXPECTED_PARROT_API_KEY`
+in your environment for `deploy`, `fetch` and imports using `--coop`.
+
+## Input files
+
+- Survey JSON is the output of `Survey.to_dict()`. Use fixed options and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
+- The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
+- The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
+
+## The flow
+
+Choose a new project directory for every exam. After setup, choose local scans or a deployed upload form. For local scans, omit `deploy` and `fetch` and pass the scan or directory to `read`. For uploads, keep any manually collected files outside `uploads/` because `fetch` clears that directory before downloading.
+
+Use the following commands one step at a time. Only use `correct` with an instructor-confirmed decision for that printed item.
+
+    bubblesheet setup   --project exams/unit3 --survey survey.json --roster roster.csv --key key.json --title "Unit 3 Quiz"
+    bubblesheet deploy  --project exams/unit3        # publish the upload survey (Expected Parrot API key)
+    bubblesheet fetch   --project exams/unit3        # after the exam: download the photos
+    bubblesheet read    --project exams/unit3        # or: read ... scan.pdf
+    bubblesheet review  --project exams/unit3
+    bubblesheet correct --project exams/unit3 --student 1004 --question 17 --answer B
+    bubblesheet status  --project exams/unit3
+
+| Command | What it does | Network |
+|---|---|---|
+| `setup` | import survey, roster, key; build sheets and the upload survey in one step | no |
+| `import-survey` | EDSL survey JSON (`Survey.to_dict()`) or `--coop UUID` | only with `--coop` |
+| `import-roster` | JSON `[{"id","name"}]` or CSV `id,name` | no |
+| `import-key` | `{question_name: option text or letter}`; validated against the survey | no |
+| `build-sheets` | `sheets/sheets.pdf`, `layout.json`, `questions.pdf` | no |
+| `build-upload-survey` | EDSL survey with one `QuestionFileUpload` per page + roster as an `AgentList` | no |
+| `deploy` | create the human survey (`Coop.create_human_survey`), export personal links to `upload/links.csv` | yes |
+| `fetch` | download uploaded photos to `uploads/` with a manifest of who uploaded what | yes |
+| `check-photo FILE` | usable / retake verdict for one photo | no |
+| `read [INPUT...]` | read `uploads/` (or scans), apply corrections and key, write `results/` | no |
+| `review` | list uncertain answers with image paths | no |
+| `correct` | record an instructor-confirmed answer and regrade | no |
+| `grade` | re-run reporting after a key or correction change, without re-reading images | no |
+| `status` | stage of the project and next steps | no |
+| `simulate [--phone]` | fake scans/photos with known answers, read them, report accuracy | no |
+
+A project is one folder. See [project.py](../src/bubblesheet/project.py) for what lives where.
+
+## Choose what to print
+
+For a long exam, the default is an answer grid in `sheets/sheets.pdf` and a separate
+`sheets/questions.pdf` handout. On `setup` or `build-sheets`, use `--no-questions`
+to request that layout explicitly. Add `--no-handout` if you already have an exam
+booklet. For a short quiz, `--include-questions` puts the questions and choices
+below the grid. If they do not fit, the command reports a validation error.
+
+After deployment, add `--submit-qr` to `build-sheets` for a private copy with
+personal upload codes. This uses the current grading layout and matches students
+to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
+
+| Command | Output under `sheets/` |
+|---|---|
+| `bubblesheet build-sheets --project exams/unit3 --submit-qr --no-questions` | `sheets-submit.pdf` |
+| `bubblesheet build-sheets --project exams/unit3 --submit-qr --include-questions` | `quiz-submit.pdf` |
+
+Print single-sided at 100%. Give each student only their own pages. Anyone
+holding a page can access its personal link. Students scan **SCAN ME to submit**
+or click the code in the PDF. Keep both codes and all four corner squares in
+the uploaded image so the reader can identify the page.
+
+## Give students different versions
+
+Use any combination of these options with `setup` or `build-sheets`.
+
+    bubblesheet setup --project exams/midterm --survey example/survey.json \
+        --roster example/roster.json --key example/key.json \
+        --sample 20 --shuffle-questions --shuffle-options --seed 42
+
+This prints 20 questions per student from the 40-question example. Each student
+gets a separate booklet in `sheets/questions.pdf`. Match every page to the name,
+student ID and form ID on the answer sheet. For short quizzes, add
+`--include-questions` to put the questions on the sheet itself.
+
+| Option | Effect |
+|---|---|
+| `--sample N` | Select N distinct questions per student. Sets may overlap, but every set is different. If too few combinations exist the build stops. |
+| `--shuffle-questions` | Shuffle question order per student. Otherwise selected questions stay in survey order. |
+| `--shuffle-options` | Shuffle each student's choices and label them A, B, C, etc. Avoid choices like “all of the above” and questions that refer to another question by number. |
+| `--seed 42` | Reproduce the assignments for the same survey and student IDs. Omitting the seed generates one on the first build. |
+| `--no-randomization` | Restore the full survey in its original order. |
+
+Reprinting with no selection or shuffle flags reuses the saved design and seed.
+When changing the design, specify all desired selection and shuffle flags together.
+For a new draw, change the seed. Keep a separate project for each exam you have
+already printed. Save `sheets/layout.json` with the original PDFs. It holds the
+student assignments and zero-based option indexes. A changed design has a
+different form ID and the reader rejects mismatched scans. `--submit-qr` uses the
+saved assignments after deployment.
+
+Keep one answer key in **original survey order**, keyed by question name. Use option
+text or the original label. The instructor file `grading/forms-<form_id>.csv`
+shows each printed question, the original question, the option mapping and both
+keys. Keep it private. Importing a revised key refreshes this file for the matching
+layout. Run `grade` to refresh scores. Only assigned, keyed questions count.
+
+Use the **printed** number and letters when reviewing or correcting a student's
+response. `responses.csv` uses the printed order, including the list of wrong
+question numbers. `results.json` records the question names and selected option
+texts. `items.csv` aggregates responses by original question and option.
+
+## Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| The shell cannot find `bubblesheet` | Run `.venv/bin/bubblesheet commands` or the corresponding executable in `.venv\\Scripts` on Windows. |
+| The questions do not fit below the grid | Use `--no-questions` and print the separate booklet. |
+| A photo is unreadable | Run `bubblesheet check-photo --project exams/unit3 photo.jpg`. Retake it flat, in good light, with all corners and codes visible. |
+| The form ID differs | Locate the original project and layout matching the printed sheets before grading. |
+| The answer key changed | Run `bubblesheet import-key --project exams/unit3 --key revised.json` followed by `bubblesheet grade --project exams/unit3`. |
+
+## CLI output
+
+Each invocation returns one JSON object on standard output. Inspect `status`, `warnings`, and `data.next_steps` when present. Failures include an error code and message. Run `bubblesheet commands` or `bubblesheet setup --help` for more detail.
+
+## What has and has not been tested
+
+- Sheet generation, reading, review, corrections and grading: tested end to end on simulated scans and
+  simulated phone photos (`bubblesheet simulate`).
+- One real JPEG submission was fetched through EDSL 1.0.9 and graded. The upload
+  form was created using the EDSL API. The CLI's `deploy` and `import-survey --coop`
+  still need live tests.
+
+## Developer checks
+
+    python example/build_example.py                 # writes example/survey.json, roster.json, key.json with EDSL
+    bubblesheet setup --project /tmp/exam --survey example/survey.json --roster example/roster.json --key example/key.json
+    bubblesheet simulate --project /tmp/exam --phone
+    python tests/smoke.py
+    python -m unittest discover -s tests -v

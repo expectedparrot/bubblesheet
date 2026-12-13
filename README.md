@@ -1,0 +1,77 @@
+# BubbleSheet
+
+**Print a paper quiz, scan the answers, and review the marks that need your judgment.** Your coding agent handles installation and runs the grading software. You choose the questions, approve the answer key, and decide how to score unclear marks.
+
+[See a three-student sample PDF](example/quickstart/sample.pdf) · [Read the guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
+
+## Start with your coding agent
+
+Open your coding agent in any folder where you want to keep the practice exam. Use an agent that can run commands, such as Codex or Claude Code.
+
+**Click the copy icon** on the block below, paste it into your agent's chat, and press Enter. The agent installs the CLI directly from GitHub. You don't need to download a ZIP, clone a repository, or run a terminal command.
+
+```text
+Install BubbleSheet for me in an isolated Python 3.12 environment using uv or pip.
+Give the installer this exact package specification, including the extras.
+"bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+
+Run "bubblesheet guide" and follow its instructions using the installed CLI.
+Show me the sample quiz, simulate a scan, and walk me through grading it.
+Explain one step at a time and wait for my decisions. Keep the demo local.
+Use only fictional data. Don't publish anything or ask for an API key.
+```
+
+**What you'll see** — Three fictional students each get five questions from a pool of ten. Your agent shows you the PDF, grades a simulated scan, and brings you a close-up of a blank answer. You can confirm the blank and see the gradebook update. You don't need a printer, student records, or an Expected Parrot account for the tour.
+
+## How it works
+
+![The agent turns questions, a class list, and a key into personalized PDFs. Completed sheets arrive by scanner or optional phone upload. BubbleSheet grades them, you review uncertain marks, and the agent shows you the results.](docs/workflow.svg)
+
+**Before class**, give your agent a question document, a class list, and an answer key. It can turn your questions into an EDSL survey, the structured file BubbleSheet uses to build the exam. You can also start with an existing survey or ask the agent to draft questions. Check the wording and key before you print.
+
+**In class**, give each student the pages bearing their name and ID. Print single-sided at **100% actual size**. Students fill circles for single answers and squares for questions with multiple answers. Use dark pencil or black pen.
+
+**After class**, scan the stack into a PDF in any order, or collect phone photos. BubbleSheet uses the corner squares to straighten each image and the grading code to identify the student, form, and page. It reads the marks and applies the key. Your agent shows you missing pages, rejected images, and any marks that need review.
+
+## What you can ask for
+
+| What you want | Try saying this to your agent |
+|---|---|
+| A short quiz | “Put the five questions and answer bubbles on one page. Show me the PDF before I print.” |
+| A long exam | “Make a separate question booklet and answer sheet for each student. Use A4.” |
+| An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
+| Different versions | “Give each student 20 of my 40 questions. Shuffle both the questions and the choices.” |
+| A practice run | “Simulate phone photos, show me one flagged answer, and explain what happens if I leave it blank.” |
+| A revised key | “I found an error in the answer key. Update it and regrade the saved readings.” |
+
+The reader handles questions with fixed choices, including true/false and select-all questions. It skips open-ended responses. Ask your agent to list any skipped or unkeyed questions before printing.
+
+### One answer key for every version
+
+You can sample questions, shuffle their order, and shuffle the choices independently. Sampling gives every student a distinct set without repeats within a set. Students can have some questions in common. BubbleSheet tells you if the pool is too small to give everyone a different set.
+
+For example, in the [sample quiz](example/quickstart/sample.pdf), the question about a platform fee is **question 4, answer B** for the first student and **question 2, answer C** for the third. Both choices mean **$10**. You enter that answer once in the master key. BubbleSheet keeps track of the printed letters.
+
+Keep the original PDFs and the entire exam folder together. The saved layout records each student's version. Use the **printed** question number and letter when making a correction. Ask the agent to check for wording such as “all of the above” or “see question 3” before shuffling.
+
+### Two ways to collect answers
+
+- **Local scans and photos.** Give your agent a PDF or a folder of images. Scan at 200–300 dpi or photograph the sheet flat in good light. Include all four corner squares and the codes. BubbleSheet can grade these files locally without an API key.
+- **Personal upload links.** Ask your agent to create an Expected Parrot upload form and add a **SCAN ME to submit** code to each student's sheet. Students scan the larger code with their phone and upload a full-page photo. The smaller code identifies the page for grading. You can also distribute the personal links individually.
+
+The upload option uses Expected Parrot's **Humanize** service. With your approval, the agent publishes an upload form and roster to Expected Parrot. Student uploads go there too. Configure `EXPECTED_PARROT_API_KEY` in the agent's environment. Keep the key, personal links, and coded PDFs private. If you're using a hosted coding agent, check your school's data rules before giving it student files.
+
+## Review and export
+
+When the reader flags a blank, faint mark, or multiple answers, your agent shows you the cropped image. You can confirm the answer, record a blank, or ask for a better scan. Treat scores as provisional while pages are missing or marks still need review.
+
+| Ask your agent to show you | Where it lives in the exam folder |
+|---|---|
+| Scores and printed answers for each student | `results/responses.csv` |
+| How often each choice was selected across versions | `results/items.csv` |
+| Missing pages, unreadable scans, and uncertain answers | `results/missing.csv`, `results/problems.csv`, `results/review.csv` |
+| The private key for each randomized version | `grading/forms-<form_id>.csv` |
+
+To pick up later, open the same folder and tell your agent, **“Check the status of my exam and show me what still needs review.”** Use a fresh folder for the next exam.
+
+For manual installation, input formats, commands, and troubleshooting, see the [command reference](docs/cli.md). The [agent instructions](skills/bubblesheet/SKILL.md) explain how to run a real exam after the tour.

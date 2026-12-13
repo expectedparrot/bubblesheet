@@ -1,0 +1,218 @@
+"""Offline checks for print variants and EDSL uploads. Run with unittest discover."""
+import csv
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+import pymupdf
+
+from bubblesheet import cli, humanize
+from bubblesheet.project import Project
+
+
+class PrintUploadTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Project(tmp.name)
+        self.students = [{"name": "First", "id": "01"}, {"name": "Second", "id": "02"}]
+        self.project.save(self.students, "roster.json")
+        self.survey(5)
+
+    def survey(self, count):
+        self.project.save({"questions": [
+            {"question_name": f"q{i}", "question_text": f"Prompt {i}",
+             "question_options": ["One", "Two", "Three", "Four"]}
+            for i in range(count)
+        ]}, "survey.json")
+
+    def command(self, *args, code=0):
+        out = StringIO()
+        with redirect_stdout(out):
+            result = cli.main([*args, "--project", str(self.project.root)])
+        self.assertEqual(result, code, out.getvalue())
+        self.assertNotIn("token=", out.getvalue())
+        return json.loads(out.getvalue()).get("data")
+
+    def test_question_placement(self):
+        pr = self.project
+        self.command("setup", "--survey", str(pr.path("survey.json")), "--roster",
+                     str(pr.path("roster.json")), "--no-upload-survey", "--include-questions", "--no-handout")
+        self.assertFalse(pr.path("sheets", "questions.pdf").exists())
+        path = pr.path("sheets", "sheets.pdf")
+        with pymupdf.open(path) as doc:
+            self.assertIn("Prompt 4", doc[0].get_text())
+            self.assertFalse(doc[0].get_links())
+        self.survey(150)
+        self.command("build-sheets", "--no-questions")
+        with pymupdf.open(path) as doc:
+            self.assertGreater(len(doc), 2)
+            self.assertTrue(all("Prompt" not in page.get_text() for page in doc))
+        with pymupdf.open(pr.path("sheets", "questions.pdf")) as doc:
+            self.assertIn("Prompt 149", doc[-1].get_text())
+        original = path.read_bytes()
+        self.command("build-sheets", "--include-questions", code=5)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_personal_links(self):
+        pr = self.project
+        self.command("build-sheets", "--sample", "4", "--shuffle-questions", "--shuffle-options", "--seed", "42")
+        original = pr.layout()
+        self.command("build-sheets", "--submit-qr", code=3)
+        pr.update_meta(humanize={"uuid": "demo", "form_id": pr.layout()["survey_id"]})
+        path = pr.path("upload", "links.csv")
+        path.parent.mkdir()
+        urls = ["https://www.expectedparrot.com/respond/human-surveys/demo?token=" + s["id"]
+                for s in self.students]
+        with path.open("w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["student_id", "student_name", "url"])
+            for i in (1, 0):
+                writer.writerow([self.students[i]["id"], self.students[i]["name"], urls[i]])
+        for flag in ("--include-questions", "--no-questions"):
+            data = self.command("build-sheets", "--submit-qr", flag)
+            self.assertEqual(original, pr.layout())
+            with pymupdf.open(data["files"]["sheets"]) as doc:
+                self.assertEqual(len(doc), 2)
+                for i, page in enumerate(doc):
+                    self.assertEqual([link["uri"] for link in page.get_links()], [urls[i]])
+                    self.assertIn("SCAN ME to submit", page.get_text())
+                    self.assertEqual("Prompt" in page.get_text(), flag == "--include-questions")
+                    if flag == "--include-questions":
+                        form = original["forms"][self.students[i]["id"]]
+                        self.assertEqual([line for line in page.get_text().splitlines() if line.startswith("Prompt")],
+                                         [f"Prompt {entry['question_name'][1:]}" for entry in form])
+        self.command("build-sheets", "--submit-qr", "--seed", "43", code=5)
+        path.write_text(path.read_text().replace(urls[1], urls[0]))
+        self.command("build-sheets", "--submit-qr", code=5)
+        with pymupdf.open(pr.path("sheets", "sheets.pdf")) as doc:
+            self.assertFalse(doc[0].get_links())
+
+    def test_multiple_uploads(self):
+        class File:
+            suffix = "jpeg"
+
+            def write(self, path):
+                Path(path).write_bytes(b"sample")
+
+        rows = [{"answer": {"page_1": [{"gcs_path": "a"}, {"gcs_path": "b"}], "page_2": File()}}]
+        with patch.object(humanize, "_edsl") as edsl:
+            download = edsl.return_value.FileStore.from_file_upload_answer
+            download.return_value = File()
+            uploads = self.project.path("uploads")
+            manifest, warnings = humanize.save_uploads(rows, uploads)
+            self.assertFalse(warnings)
+            self.assertEqual(download.call_count, 2)
+            self.assertEqual(len(manifest), 3)
+            self.assertEqual(sorted(row["slot_page"] for row in manifest.values()), [1, 1, 2])
+            self.assertTrue(all((uploads / name).read_bytes() == b"sample" for name in manifest))
+
+    def test_randomized_grading_from_printed_handouts(self):
+        # Derive each mark from the visible booklet, independently of the stored permutations.
+        pr = self.project
+        questions = []
+        for i in range(6):
+            multi = i % 2 == 1
+            questions.append({"question_name": f"q{i}", "question_text": f"Prompt {i}",
+                              "question_type": "checkbox" if multi else "multiple_choice",
+                              "question_options": ["red", "green", "blue"] if multi else ["red", "green"]})
+        pr.save({"questions": questions}, "survey.json")
+        pr.save({f"q{i}": ["A", "blue"] if i % 2 else "B" for i in range(6)}, "key.json")
+        self.command("build-sheets", "--sample", "5", "--shuffle-questions", "--shuffle-options", "--seed", "3")
+        layout = pr.layout()
+        sets = {frozenset(entry["question_name"] for entry in form) for form in layout["forms"].values()}
+        self.assertEqual(len(sets), 2)
+        self.assertTrue(all(len(s) == 5 for s in sets))
+        data = self.command("build-sheets", "--include-questions")
+        with Path(data["files"]["form_keys"]).open(encoding="utf-8-sig") as f:
+            keys = list(csv.DictReader(f))
+        self.assertEqual(len(keys), 10)
+        self.assertEqual(layout, pr.layout())
+        scan = pr.path("filled.pdf")
+        expected = {}
+        with pymupdf.open(pr.path("sheets", "sheets.pdf")) as doc, pymupdf.open(pr.path("sheets", "questions.pdf")) as book:
+            self.assertEqual(len(doc), len(book))
+            for i, student in enumerate(self.students):
+                sid = student["id"]
+                sheet = doc[i]
+                self.assertIn(student["name"], book[i].get_text())
+                lines = book[i].get_text().splitlines()[2:]
+                expected[sid] = {}
+                for j, slot in enumerate(layout["slots"]):
+                    stem = lines.pop(0)
+                    self.assertTrue(stem.startswith(f"{j+1}. Prompt "))
+                    n = int(stem.split()[2])
+                    self.assertIn(f"Prompt {n}", sheet.get_text())
+                    target = ["red", "blue"] if n % 2 else "green"
+                    expected[sid][f"q{n}"] = target
+                    letters = []
+                    for k in range(3 if n % 2 else 2):
+                        label, option = lines.pop(0).split(") ")
+                        if option in target:
+                            letters.append(label)
+                            if i == 0 and j == 0:
+                                continue
+                            x, y = slot["bubbles"][k]
+                            sheet.draw_circle((x * 72/25.4, y * 72/25.4), 6.5, fill=(0, 0, 0))
+                    row = keys[i * 5 + j]
+                    self.assertEqual((row["student_id"], row["question_name"], row["printed_key"]),
+                                     (sid, f"q{n}", "+".join(letters)))
+                    if i == 0 and j == 0:
+                        fix = "+".join(letters)
+                        first = f"q{n}"
+            doc.select([1, 0])
+            doc.save(scan)
+        data = self.command("read", str(scan))
+        self.assertEqual(data["students_read"], 2)
+        self.assertEqual(data["answers_needing_review"], 1)
+        review = self.command("review")["items"][0]
+        self.assertEqual((review["student_id"], review["question"], review["question_name"]), ("01", 1, first))
+        self.command("correct", "--student", "01", "--question", "1", "--answer", fix)
+        self.assertEqual(self.command("grade")["score_summary"]["mean_percent"], 100)
+        for record in pr.load("results", "results.json"):
+            self.assertEqual((record["score"], record["out_of"]), (5, 5))
+            self.assertEqual(record["answer"], expected[record["student_id"]])
+        with pr.path("results", "items.csv").open(encoding="utf-8-sig") as f:
+            items = list(csv.DictReader(f))
+            self.assertEqual(sum(int(r["responses"]) for r in items), 10)
+            self.assertTrue(all(float(r["percent_correct"]) == 100 for r in items))
+        self.command("correct", "--student", "01", "--question", first, "--answer", "-")
+        self.assertEqual(self.command("grade")["score_summary"]["min_percent"], 80)
+        pr.save({first: "A"}, "changed.json")
+        receipt = self.command("import-key", "--key", str(pr.path("changed.json")))
+        with Path(receipt["form_keys"]).open(encoding="utf-8-sig") as f:
+            updated = list(csv.DictReader(f))
+            self.assertEqual(updated[0]["original_key"], "A")
+            self.assertEqual(updated[1]["printed_key"], "")
+        self.command("build-sheets", "--seed", "4")
+        self.assertNotEqual(pr.layout()["survey_id"], layout["survey_id"])
+        self.command("grade", code=5)
+        self.assertEqual(self.command("read", str(scan))["students_read"], 0)
+
+    def test_assignment_controls(self):
+        pr = self.project
+        for k in ("0", "-1", "6", "5"):
+            self.command("build-sheets", "--sample", k, code=5)
+        self.command("build-sheets", "--shuffle-options", "--seed", "0")
+        options = pr.layout()["forms"]
+        for form in options.values():
+            self.assertEqual([q["question_name"] for q in form], [f"q{i}" for i in range(5)])
+            self.assertTrue(any(q["option_order"] != [0, 1, 2, 3] for q in form))
+        self.command("build-sheets", "--shuffle-questions")
+        for form in pr.layout()["forms"].values():
+            self.assertTrue(all(q["option_order"] == [0, 1, 2, 3] for q in form))
+        self.command("build-sheets", "--sample", "3")
+        layout = pr.layout()
+        for form in layout["forms"].values():
+            names = [q["question_name"] for q in form]
+            self.assertEqual(names, sorted(names))
+        pr.save(self.students[::-1], "roster.json")
+        self.command("build-sheets")
+        self.assertEqual(layout["forms"], pr.layout()["forms"])
+        self.assertEqual(layout["survey_id"], pr.layout()["survey_id"])
+        self.command("build-sheets", "--no-randomization")
+        self.assertNotIn("forms", pr.layout())

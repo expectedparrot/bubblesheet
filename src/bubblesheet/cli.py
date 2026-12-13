@@ -1,0 +1,619 @@
+"""bubblesheet: agent-facing CLI. Every invocation prints exactly one JSON envelope on stdout.
+
+  {"status": "ok", "data": {...}, "warnings": [...]}
+  {"status": "error", "error": {"code": "...", "message": "...", "suggestion": "..."}}
+
+`data.next_steps` says what to run next. `bubblesheet commands` lists everything.
+"""
+import argparse
+import contextlib
+import csv
+import json
+import shutil
+import sys
+from importlib import resources
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import __version__
+from .forms import printed_questions, settings
+from .envelope import (BubbleError, EXIT_NOT_FOUND, EXIT_USAGE, EXIT_VALIDATION, emit_error, emit_ok)
+from .project import Project
+
+COMMANDS = [
+    ("guide", "Get the guided practice exam, or use --exam for the instructor workflow."),
+    ("demo", "Create a local practice quiz for three fictional students in a new project."),
+    ("setup", "One step: import survey + roster (+ key), build sheets, build the upload survey. Add --deploy to publish it."),
+    ("import-survey", "Import an EDSL survey (JSON file from Survey.to_dict(), or --coop UUID) into the project."),
+    ("import-roster", "Import the student list (JSON or CSV with id and name)."),
+    ("import-key", "Import and validate an answer key {question_name: option text or letter}."),
+    ("build-sheets", "Build sheets and handout, or use --submit-qr after deploy for a copy with personal upload codes."),
+    ("build-upload-survey", "Build the EDSL survey that collects photos (one file upload per page) and the roster as an AgentList. Local only."),
+    ("deploy", "Publish the upload survey on Expected Parrot (humanize) and export one personal link per student. Network + API key."),
+    ("fetch", "Download the photos students uploaded into uploads/. Network + API key."),
+    ("check-photo", "Accept / retake verdict for a single photo."),
+    ("read", "Read photos or scans, apply corrections and the key, write results/."),
+    ("review", "List answers the reader was unsure about (with image paths)."),
+    ("correct", "Record an instructor-confirmed answer for one reviewed item and regrade."),
+    ("grade", "Re-run reporting from the last read (after import-key or corrections). No images re-read."),
+    ("status", "Where the project stands and what to do next."),
+    ("simulate", "Testing only: fake a stack of scans or phone photos with known answers and score the reader on them."),
+    ("commands", "List commands."),
+]
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise BubbleError("USAGE_ERROR", message, suggestion="Run: bubblesheet commands   or   bubblesheet <command> --help",
+                          exit_code=EXIT_USAGE)
+
+    def print_help(self, file=None):
+        raise _Help(self.format_help())
+
+
+class _Help(Exception):
+    pass
+
+
+def _read_json(path, what):
+    p = Path(path)
+    if not p.exists():
+        raise BubbleError("NOT_FOUND", f"{what} file {p} not found", exit_code=EXIT_NOT_FOUND)
+    try:
+        return json.loads(p.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        raise BubbleError("VALIDATION_ERROR", f"{p} is not valid JSON: {e}", exit_code=EXIT_VALIDATION)
+
+
+# ------------------------------------------------------------------ commands
+def cmd_commands(a, pr):
+    return {"version": __version__, "commands": [{"name": n, "summary": s} for n, s in COMMANDS],
+            "global_options": ["--project DIR (default: current directory)"],
+            "envelope": {"ok": {"status": "ok", "data": {}, "warnings": []},
+                         "error": {"status": "error", "error": {"code": "", "message": "", "suggestion": ""}}},
+            "exit_codes": {"0": "ok", "1": "error", "2": "usage", "3": "not found / not ready", "4": "auth",
+                           "5": "validation", "6": "remote"}}, []
+
+
+def cmd_status(a, pr):
+    return pr.status(), []
+
+
+def cmd_guide(a, pr):
+    guide = "SKILL.md" if a.exam else "FIRST_RUN.md"
+    instructions = resources.files("bubblesheet.guides").joinpath(guide).read_text(encoding="utf-8")
+    return {"version": __version__, "instructions": instructions}, []
+
+
+def cmd_demo(a, pr):
+    # Never let practice data replace a real exam or a previous run.
+    try:
+        pr.root.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise BubbleError("VALIDATION_ERROR", f"{pr.root} already exists",
+                          suggestion="Run bubblesheet demo --project NEW_FOLDER with an unused name.",
+                          exit_code=EXIT_VALIDATION)
+    inputs = resources.files("bubblesheet.quickstart")
+    with contextlib.ExitStack() as stack:
+        args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
+                "--shuffle-questions", "--shuffle-options", "--include-questions", "--no-upload-survey"]
+        for name in ("survey", "roster", "key"):
+            path = stack.enter_context(resources.as_file(inputs.joinpath(name + ".json")))
+            args.extend(["--" + name, str(path)])
+        data, warnings = cmd_setup(build_parser().parse_args(args), pr)
+    data["next_steps"] = ["Show the instructor the generated PDF and pause before simulating.",
+                          "Follow the practice scan instructions in bubblesheet guide."]
+    return data, warnings
+
+
+def cmd_import_survey(a, pr):
+    from . import sheets
+    warnings = []
+    if a.coop:
+        from .humanize import _edsl, _remote
+        edsl = _edsl()
+        data = _remote(lambda: edsl.Survey.pull(a.coop), "pulling the survey from Expected Parrot").to_dict()
+    elif a.survey:
+        data = _read_json(a.survey, "survey")
+    else:
+        raise BubbleError("USAGE_ERROR", "give --survey FILE or --coop UUID", exit_code=EXIT_USAGE)
+    questions, skipped, raw = sheets.load_questions(data)
+    if skipped:
+        warnings.append(f"{len(skipped)} question(s) have no answer options and will not be on the sheet: "
+                        + ", ".join(skipped))
+    pr.save(data, "survey.json")
+    if a.title or not pr.meta.get("title"):
+        pr.update_meta(title=a.title or "Answer sheet")
+    types = {}
+    for q in questions:
+        types[q["type"]] = types.get(q["type"], 0) + 1
+    return {"questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
+            "max_options": max(len(q["options"]) for q in questions),
+            "saved": str(pr.path("survey.json")), "next_steps": pr.status()["next_steps"]}, warnings
+
+
+def _load_roster_file(path):
+    p = Path(path)
+    if not p.exists():
+        raise BubbleError("NOT_FOUND", f"roster file {p} not found", exit_code=EXIT_NOT_FOUND)
+    if p.suffix.lower() == ".csv":
+        with open(p, newline="", encoding="utf-8-sig") as f:
+            rows = [{k.strip().lower(): (v or "").strip() for k, v in r.items() if k} for r in csv.DictReader(f)]
+        if not rows:
+            raise BubbleError("VALIDATION_ERROR", "the roster CSV has no rows", exit_code=EXIT_VALIDATION)
+        if not ({"name", "student_name"} & set(rows[0])):
+            raise BubbleError("VALIDATION_ERROR", f"the roster CSV needs a 'name' column (found: {', '.join(rows[0])})",
+                              suggestion="Columns: id,name  (id is optional; ids are generated if absent)",
+                              exit_code=EXIT_VALIDATION)
+        return rows
+    return _read_json(p, "roster")
+
+
+def cmd_import_roster(a, pr):
+    from . import sheets
+    students = sheets.load_roster(_load_roster_file(a.roster))
+    warnings = []
+    names = [s["name"] for s in students]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        warnings.append("students share a name (ids keep them apart): " + ", ".join(dup))
+    pr.save(students, "roster.json")
+    return {"students": len(students), "first": students[:3], "saved": str(pr.path("roster.json")),
+            "next_steps": pr.status()["next_steps"]}, warnings
+
+
+def _form_keys(pr, layout, key):
+    from .reader import write_form_keys
+    return write_form_keys(layout, key, pr.path("grading", f"forms-{layout['survey_id']}.csv"))
+
+
+def cmd_import_key(a, pr):
+    from . import reader, sheets
+    key = _read_json(a.key, "answer key")
+    if not isinstance(key, dict):
+        raise BubbleError("VALIDATION_ERROR", "the answer key must be a JSON object {question_name: answer}",
+                          exit_code=EXIT_VALIDATION)
+    questions, _, _ = sheets.load_questions(pr.load("survey.json", required="Run: bubblesheet import-survey first"))
+    by_name = {q["name"]: q for q in questions}
+    warnings = []
+    unknown = [n for n in key if n not in by_name]
+    if unknown:
+        warnings.append("key entries for questions that are not on the sheet (ignored): " + ", ".join(unknown))
+    for n, v in key.items():
+        if n in by_name:
+            idx = reader.key_indexes(by_name[n], v)
+            if not by_name[n]["multi"] and len(idx) != 1:
+                raise BubbleError("VALIDATION_ERROR", f"key for {n} has {len(idx)} answers but it is a choose-one question",
+                                  exit_code=EXIT_VALIDATION)
+    missing = [q["name"] for q in questions if q["name"] not in key]
+    if missing:
+        warnings.append(f"{len(missing)} question(s) have no key and will not be graded: " + ", ".join(missing[:15]))
+    pr.save(key, "key.json")
+    nxt = ["bubblesheet grade"] if pr.path("results", "raw.json").exists() else pr.status()["next_steps"]
+    data = {"keyed_questions": len(key) - len(unknown), "unkeyed_questions": missing,
+            "saved": str(pr.path("key.json")), "next_steps": nxt}
+    layout = pr.load("sheets", "layout.json")
+    if layout and "forms" in layout and layout["questions"] == questions:
+        data["form_keys"] = _form_keys(pr, layout, key)
+    return data, warnings
+
+
+def _submission_sheets(pr, include_questions):
+    from . import sheets
+    deployment = pr.meta.get("humanize", {})
+    uuid = deployment.get("uuid")
+    path = pr.path("upload", "links.csv")
+    if not uuid or not path.is_file():
+        raise BubbleError("NOT_READY", "personal upload links are missing",
+                          suggestion="Run bubblesheet deploy" + (f" --uuid {uuid}" if uuid else ""),
+                          exit_code=EXIT_NOT_FOUND)
+    layout = pr.layout()
+    if pr.status()["sheets_out_of_date"] or deployment.get("form_id") != layout["survey_id"]:
+        raise BubbleError("VALIDATION_ERROR", "the sheets must match the current roster, survey and deployment",
+                          exit_code=EXIT_VALIDATION)
+    roster = {s["id"]: s["name"] for s in layout["students"]}
+    links, tokens = {}, set()
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            sid, url = row.get("student_id"), row.get("url") or ""
+            try:
+                parsed = urlsplit(url)
+                query = parse_qs(parsed.query)
+            except ValueError:
+                sheets.die("invalid personal upload URL")
+            token = query.get("token", [])
+            if (sid not in roster or sid in links or row.get("student_name") != roster[sid]
+                    or parsed.scheme != "https" or parsed.netloc not in ("expectedparrot.com", "www.expectedparrot.com")
+                    or parsed.path != f"/respond/human-surveys/{uuid}" or "save_response" in query
+                    or len(token) != 1 or token[0] in tokens):
+                sheets.die("invalid or duplicate personal link for this roster and deployment")
+            links[sid] = url
+            tokens.add(token[0])
+    if links.keys() != roster.keys():
+        sheets.die("missing personal links for one or more students")
+    pdf = pr.path("sheets", "quiz-submit.pdf" if include_questions else "sheets-submit.pdf")
+    sheets.write_sheets(layout, pdf, include_questions, links)
+    return {"files": {"sheets": str(pdf)}, "form_id": layout["survey_id"],
+            "questions_on_sheet": include_questions,
+            "sheets_to_print": len(roster) * layout["n_pages"],
+            "print_instructions": "Print single-sided at 100%. Personal links are private. Give each student only their own pages.",
+            "next_steps": pr.status()["next_steps"]}, []
+
+
+def cmd_build_sheets(a, pr):
+    from . import sheets
+    old = pr.load("sheets", "layout.json")
+    design = settings((old or {}).get("randomization"), a.shuffle_questions, a.shuffle_options,
+                      a.sample, a.seed, a.no_randomization)
+    if a.submit_qr:
+        if design != (old or {}).get("randomization"):
+            raise BubbleError("VALIDATION_ERROR", "--submit-qr reprints the existing assignments. "
+                             "Build the new forms before deployment.", exit_code=EXIT_VALIDATION)
+        if a.paper:
+            raise BubbleError("USAGE_ERROR", "--submit-qr uses the existing layout. Omit --paper.",
+                              exit_code=EXIT_USAGE)
+        return _submission_sheets(pr, a.include_questions)
+    survey = pr.load("survey.json", required="Run: bubblesheet import-survey --survey FILE")
+    students = pr.load("roster.json", required="Run: bubblesheet import-roster --roster FILE")
+    paper = a.paper or pr.meta.get("paper") or "letter"
+    data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
+                        handout=not a.no_handout, include_questions=a.include_questions, randomization=design)
+    pr.update_meta(paper=paper)
+    warnings = []
+    if design:
+        data["files"]["form_keys"] = _form_keys(pr, pr.layout(), pr.load("key.json", default={}))
+    if design and not a.include_questions and a.no_handout:
+        warnings.append("No personalized handouts generated. Supply each student the exact order from sheets/layout.json.")
+    if old and old["survey_id"] != data["form_id"]:
+        warnings.append(f"the form changed ({old['survey_id']} -> {data['form_id']}): sheets printed earlier "
+                        "cannot be read with this project any more")
+    if old and pr.meta.get("humanize", {}).get("uuid") and (
+            old["n_pages"] != data["pages_per_student"] or old["students"] != students):
+        warnings.append("the roster or page count changed after the upload survey was deployed; "
+                        "rebuild and redeploy it (build-upload-survey, deploy --force)")
+    if pr.path("results", "raw.json").exists():
+        warnings.append("results/ holds a reading made with the previous sheets")
+    data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
+    if design and not a.no_handout:
+        data["print_instructions"] += " Match each personalized handout to the student ID and form on the sheet."
+    data["next_steps"] = pr.status()["next_steps"]
+    return data, warnings
+
+
+def cmd_build_upload_survey(a, pr):
+    from . import humanize
+    layout = pr.layout()
+    survey, agents = humanize.build_upload_survey(layout)
+    files = {"upload_survey": pr.save(survey, "upload", "upload_survey.json"),
+             "agent_list": pr.save(agents, "upload", "agent_list.json")}
+    return {"upload_questions": [f"page_{i}" for i in range(1, layout["n_pages"] + 1)],
+            "respondents": len(layout["students"]), "files": files,
+            "note": "Each student gets a personal link, so every upload is tied to a student before the photo is read.",
+            "next_steps": ["bubblesheet deploy  (publishes on Expected Parrot; confirm with the instructor first)"]}, []
+
+
+def cmd_deploy(a, pr):
+    from . import humanize
+    meta = pr.meta
+    existing = meta.get("humanize", {}).get("uuid")
+    if a.uuid:
+        uuid, details = a.uuid, {"adopted": True}
+    elif existing and not a.force:
+        raise BubbleError("ALREADY_DEPLOYED", f"this project already has an upload survey ({existing})",
+                          suggestion="Use it (bubblesheet fetch), or pass --force to create a second one "
+                                     "(students holding old links would upload to the old one).",
+                          exit_code=EXIT_VALIDATION)
+    else:
+        survey = pr.load("upload", "upload_survey.json", required="Run: bubblesheet build-upload-survey")
+        agents = pr.load("upload", "agent_list.json", required="Run: bubblesheet build-upload-survey")
+        name = a.name or f"{meta.get('title', 'Answer sheet')} - sheet upload"
+        uuid, details = humanize.deploy(survey, agents, name)
+    pr.update_meta(humanize={"uuid": uuid, "details": details, "form_id": pr.layout()["survey_id"]})
+    warnings = []
+    links = None
+    try:
+        links = humanize.export_links(uuid, pr.path("upload", "links.csv"))
+    except BubbleError as e:
+        warnings.append(f"survey deployed, but the personal links could not be exported: {e.message}. "
+                        f"Retry with: bubblesheet deploy --uuid {uuid}")
+    return {"humanize_uuid": uuid, "links_file": links,
+            "links_are_sensitive": "links.csv holds one personal link per student. Each link is a credential: "
+                                   "send each student only their own, and do not paste the file's contents into chat.",
+            "next_steps": ["send each student their link from upload/links.csv",
+                           "after the exam: bubblesheet fetch, then bubblesheet read"]}, warnings
+
+
+def cmd_fetch(a, pr):
+    from . import humanize
+    uuid = pr.meta.get("humanize", {}).get("uuid")
+    if not uuid:
+        raise BubbleError("NOT_READY", "no upload survey has been deployed for this project",
+                          suggestion="Run: bubblesheet deploy  (or put photos in uploads/ by hand and run read)",
+                          exit_code=EXIT_NOT_FOUND)
+    uploads = pr.path("uploads")
+    if uploads.exists():                 # the server holds every response, so start clean
+        for f in uploads.iterdir():
+            if f.is_file():
+                f.unlink()
+    manifest, warnings = humanize.fetch(uuid, uploads)
+    pr.save(manifest, "uploads", "manifest.json")
+    students = {m["student_id"] for m in manifest.values() if m["student_id"]}
+    roster = pr.layout()["students"]
+    not_yet = [s for s in roster if s["id"] not in students]
+    return {"photos_saved": len(manifest), "students_who_uploaded": len(students),
+            "students_with_no_upload": not_yet, "uploads_dir": str(uploads),
+            "next_steps": ["bubblesheet read"]}, warnings
+
+
+def cmd_check_photo(a, pr):
+    from . import reader
+    if not Path(a.photo).exists():
+        raise BubbleError("NOT_FOUND", f"{a.photo} not found", exit_code=EXIT_NOT_FOUND)
+    return reader.check_photo(pr.layout(), a.photo), []
+
+
+def _report(pr, raw):
+    from . import reader
+    layout = pr.layout()
+    try:
+        summary, review, warnings = reader.report(layout, raw, pr.path("results"), key=pr.load("key.json"),
+                                                  corrections=pr.load(pr.corrections_file(layout), default={}))
+    except ValueError as e:
+        raise BubbleError("VALIDATION_ERROR", str(e), exit_code=EXIT_VALIDATION)
+    if not summary["graded"]:
+        warnings.append("no answer key imported: answers are captured but not graded")
+    nxt = []
+    if summary["answers_needing_review"]:
+        nxt.append("bubblesheet review  (show each image to the instructor; record their decision with correct)")
+    if summary["students_missing_or_incomplete"]:
+        nxt.append("pull the paper sheets of students_missing_or_incomplete, scan or photograph them, "
+                   "add the files to uploads/ and run read again")
+    if not summary["graded"]:
+        nxt.append("bubblesheet import-key --key KEY.json  (then grade)")
+    summary["next_steps"] = nxt or ["done: share results/responses.csv with the instructor"]
+    return summary, review, warnings
+
+
+def cmd_read(a, pr):
+    from . import reader
+    layout = pr.layout()
+    inputs = a.inputs or [str(pr.path("uploads"))]
+    if not a.inputs and not pr.path("uploads").exists():
+        raise BubbleError("NOT_READY", "nothing to read: uploads/ does not exist and no input was given",
+                          suggestion="Run bubblesheet fetch, or pass a scan: bubblesheet read SCAN.pdf",
+                          exit_code=EXIT_NOT_FOUND)
+    manifest = pr.load("uploads", "manifest.json", default={}) if not a.inputs else {}
+    raw = reader.scan(layout, inputs, pr.path("results"), overlays=a.overlays, manifest=manifest)
+    pr.save(raw, "results", "raw.json")
+    summary, _, warnings = _report(pr, raw)
+    if raw["inputs"] == 0:
+        warnings.append("no images or PDFs were found in the input")
+    return summary, warnings
+
+
+def cmd_grade(a, pr):
+    raw = pr.load("results", "raw.json", required="Run: bubblesheet read")
+    summary, _, warnings = _report(pr, raw)
+    return summary, warnings
+
+
+def cmd_review(a, pr):
+    raw = pr.load("results", "raw.json", required="Run: bubblesheet read")
+    summary, review, warnings = _report(pr, raw)
+    if a.student:
+        review = [r for r in review if r["student_id"] == a.student]
+    total = len(review)
+    return {"pending": total, "showing": min(total, a.limit), "items": review[:a.limit],
+            "how_to_resolve": "Show the instructor each image. Record what they decide with: bubblesheet correct "
+                              "--student ID --question N --answer B   (A+C for several, - for a real blank). "
+                              "To accept what was detected, pass the detected letters.",
+            "next_steps": ["bubblesheet correct ..."] if total else ["nothing to review"]}, warnings
+
+
+def cmd_correct(a, pr):
+    from . import reader
+    layout = pr.layout()
+    raw = pr.load("results", "raw.json", required="Run: bubblesheet read")
+    if raw["form_id"] != layout["survey_id"]:
+        raise BubbleError("VALIDATION_ERROR", "scan results belong to a different form", exit_code=EXIT_VALIDATION)
+    if a.student not in raw["picked"]:
+        raise BubbleError("VALIDATION_ERROR", f"no student {a.student!r} on the roster", exit_code=EXIT_VALIDATION)
+    assigned = printed_questions(layout, a.student)
+    q = next((q for q in assigned if str(q["number"]) == a.question or q["name"] == a.question), None)
+    if q is None:
+        raise BubbleError("VALIDATION_ERROR", f"no question {a.question!r} on this sheet", exit_code=EXIT_VALIDATION)
+    if q["name"] not in raw["picked"][a.student]:
+        raise BubbleError("VALIDATION_ERROR", f"student {a.student} has no readable page with question {q['number']}",
+                          exit_code=EXIT_VALIDATION)
+    try:
+        idx = reader.parse_letters(q, a.answer)
+    except ValueError as e:
+        raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {', '.join(q['labels'])}, A+C style for several, - for blank",
+                          exit_code=EXIT_VALIDATION)
+    if not q["multi"] and idx is not None and len(idx) > 1:
+        raise BubbleError("VALIDATION_ERROR", f"question {q['number']} is choose-one", exit_code=EXIT_VALIDATION)
+    was_flagged = q["name"] in raw["issues"][a.student]
+    corrections = pr.load(pr.corrections_file(layout), default={})
+    corrections[f"{a.student}|{q['name']}"] = a.answer
+    pr.save(corrections, pr.corrections_file(layout))
+    summary, _, warnings = _report(pr, raw)
+    if not was_flagged:
+        warnings.append("this answer was not flagged for review; it has been overridden anyway")
+    return {"recorded": {"student_id": a.student, "question": q["number"], "question_name": q["name"],
+                         "answer": reader.letters(q, idx) or "(blank)", "was_flagged": was_flagged},
+            "answers_still_needing_review": summary["answers_needing_review"],
+            "next_steps": summary["next_steps"]}, warnings
+
+
+def cmd_setup(a, pr):
+    steps, warnings = {}, []
+
+    def run(name, fn, **kw):
+        data, w = fn(argparse.Namespace(**kw), pr)
+        data.pop("next_steps", None)
+        steps[name] = data
+        warnings.extend(w)
+
+    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title)
+    run("import-roster", cmd_import_roster, roster=a.roster)
+    if a.key:
+        run("import-key", cmd_import_key, key=a.key)
+    run("build-sheets", cmd_build_sheets, paper=a.paper, no_handout=a.no_handout,
+        submit_qr=False, include_questions=a.include_questions, shuffle_questions=a.shuffle_questions,
+        shuffle_options=a.shuffle_options, sample=a.sample, seed=a.seed, no_randomization=a.no_randomization)
+    if not a.no_upload_survey:
+        run("build-upload-survey", cmd_build_upload_survey)
+        if a.deploy:
+            run("deploy", cmd_deploy, uuid=None, force=False, name=None)
+    return {"steps": steps, "next_steps": pr.status()["next_steps"]}, warnings
+
+
+def cmd_simulate(a, pr):
+    from . import reader, simulate
+    layout = pr.layout()
+    sim = pr.path("simulation")
+    if sim.exists():
+        shutil.rmtree(sim)
+    made = simulate.run(str(pr.path("sheets", "sheets.pdf")), layout, sim, skip=a.skip, seed=a.seed, phone=a.phone)
+    raw = reader.scan(layout, [made["inputs"]], sim / "results")
+    summary, review, _ = reader.report(layout, raw, sim / "results")
+    truth = json.loads(Path(made["truth"]).read_text())
+    flagged = {(r["student_id"], r["question_name"]) for r in review}
+    by_name = {q["name"]: q for q in layout["questions"]}
+    n = right = silent = amb = 0
+    for sid, answers in truth["answers"].items():
+        for name, t in answers.items():
+            idx = raw["picked"].get(sid, {}).get(name, "unread")
+            if idx == "unread":
+                continue
+            ok = idx == t["marks"] or (idx is None and not t["marks"] and not by_name[name]["multi"])
+            must_flag = t["kind"] in ("blank", "double", "unclear")
+            if must_flag:
+                amb += 1
+            else:
+                n += 1
+                right += ok
+            if ((not ok) or must_flag) and (sid, name) not in flagged:
+                silent += 1
+    return {"simulated": made["kind"], "inputs": made["count"], "clearly_marked_answers": n, "of_those_read_correctly": right,
+            "deliberately_ambiguous_answers": amb, "sent_to_review": len(review), "silent_errors": silent,
+            "refused_inputs": [p["problem"] for p in summary["unusable_inputs"]],
+            "deliberately_bad_inputs": [b["defect"] for b in made["deliberately_bad"]],
+            "note": "silent_errors must be 0: a wrong or ambiguous answer that was not sent to review. "
+                    "Simulated images only; this does not replace a trial with real photos.",
+            "files": str(sim)}, []
+
+
+# ------------------------------------------------------------------ wiring
+def build_parser():
+    p = Parser(prog="bubblesheet", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    common = Parser(add_help=False)
+    common.add_argument("--project", default=".", help="project folder (default: current directory)")
+    sub = p.add_subparsers(dest="command", parser_class=Parser)
+    summaries = dict(COMMANDS)
+
+    def add(name, fn, **kw):
+        sp = sub.add_parser(name, parents=[common], help=summaries[name], description=summaries[name], **kw)
+        sp.set_defaults(fn=fn)
+        return sp
+
+    def question_options(sp):
+        sp.add_argument("--shuffle-questions", "--randomize-questions", action="store_true",
+                        help="Randomize the printed question order separately for each student.")
+        sp.add_argument("--shuffle-options", "--randomize-options", action="store_true",
+                        help="Randomize each question's options per student. Use the original key.")
+        sp.add_argument("--sample", "--sample-size", type=int, metavar="N",
+                        help="Draw N questions without replacement, with a distinct set for each student.")
+        sp.add_argument("--seed", type=int, help="Reproducible print seed. Saved automatically with the layout.")
+        sp.add_argument("--no-randomization", action="store_true", help="Reset a randomized project to the full survey in order.")
+        placement = sp.add_mutually_exclusive_group()
+        placement.add_argument("--include-questions", action="store_true",
+                               help="Print a short quiz below the answer grid if it fits on one page.")
+        placement.add_argument("--no-questions", dest="include_questions", action="store_false",
+                               help="Print only the answer grid on the sheet (default).")
+        sp.set_defaults(include_questions=False)
+        sp.add_argument("--no-handout", action="store_true", help="Skip generating the separate questions.pdf.")
+
+    add("commands", cmd_commands)
+    add("guide", cmd_guide).add_argument("--exam", action="store_true", help="Show instructions for a real exam.")
+    demo = sub.add_parser("demo", help=summaries["demo"], description=summaries["demo"])
+    demo.add_argument("--project", default="exams/first-run", help="New folder for the practice exam.")
+    demo.set_defaults(fn=cmd_demo)
+    add("status", cmd_status)
+    sp = add("setup", cmd_setup)
+    question_options(sp)
+    sp.add_argument("--survey")
+    sp.add_argument("--coop", help="Expected Parrot survey UUID or URL instead of --survey")
+    sp.add_argument("--roster", required=True)
+    sp.add_argument("--key")
+    sp.add_argument("--title")
+    sp.add_argument("--paper", choices=["letter", "a4"])
+    sp.add_argument("--no-upload-survey", action="store_true", help="sheets will be scanned; skip the upload survey")
+    sp.add_argument("--deploy", action="store_true", help="also publish the upload survey (network, API key)")
+    sp = add("import-survey", cmd_import_survey)
+    sp.add_argument("--survey")
+    sp.add_argument("--coop")
+    sp.add_argument("--title")
+    add("import-roster", cmd_import_roster).add_argument("--roster", required=True)
+    add("import-key", cmd_import_key).add_argument("--key", required=True)
+    sp = add("build-sheets", cmd_build_sheets)
+    question_options(sp)
+    sp.add_argument("--submit-qr", action="store_true",
+                    help="After deploy, write a separate PDF with each student's private upload QR.")
+    sp.add_argument("--paper", choices=["letter", "a4"])
+    add("build-upload-survey", cmd_build_upload_survey)
+    sp = add("deploy", cmd_deploy)
+    sp.add_argument("--name")
+    sp.add_argument("--uuid", help="adopt an existing human survey instead of creating one")
+    sp.add_argument("--force", action="store_true")
+    add("fetch", cmd_fetch)
+    add("check-photo", cmd_check_photo).add_argument("photo")
+    sp = add("read", cmd_read)
+    sp.add_argument("inputs", nargs="*", help="PDFs, images or folders (default: the project's uploads/)")
+    sp.add_argument("--overlays", action="store_true", help="also save each page with the detected marks drawn on it")
+    add("grade", cmd_grade)
+    sp = add("review", cmd_review)
+    sp.add_argument("--student")
+    sp.add_argument("--limit", type=int, default=50)
+    sp = add("correct", cmd_correct)
+    sp.add_argument("--student", required=True)
+    sp.add_argument("--question", required=True, help="question number or question_name")
+    sp.add_argument("--answer", required=True, help="B, A+C, or - for blank")
+    sp = add("simulate", cmd_simulate)
+    sp.add_argument("--phone", action="store_true")
+    sp.add_argument("--skip", type=int, default=1)
+    sp.add_argument("--seed", type=int, default=1)
+    return p
+
+
+def main(argv=None):
+    real_stdout = sys.stdout
+    code = 0
+    try:
+        # libraries (EDSL in particular) may print; keep stdout for the envelope alone
+        with contextlib.redirect_stdout(sys.stderr):
+            parser = build_parser()
+            args = parser.parse_args(argv)
+            if not getattr(args, "fn", None):
+                data, warnings = cmd_commands(args, None)
+            else:
+                data, warnings = args.fn(args, Project(args.project))
+        emit_ok(data, warnings, real_stdout)
+    except _Help as h:
+        emit_ok({"help": str(h)}, [], real_stdout)
+    except BubbleError as e:
+        emit_error(e, real_stdout)
+        code = e.exit_code
+    except SystemExit as e:              # a library called sys.exit
+        emit_error(BubbleError("ERROR", f"exited with {e.code}"), real_stdout)
+        code = 1
+    except Exception as e:               # never a bare traceback on stdout
+        emit_error(BubbleError("INTERNAL_ERROR", f"{type(e).__name__}: {e}",
+                               suggestion="This is a bug in bubblesheet; report the command and this message."),
+                   real_stdout)
+        code = 1
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

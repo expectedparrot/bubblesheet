@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bubblesheet"
+version = "0.1.0"
+readme = "README.md"
+description = "Printable bubble sheets for EDSL surveys, read back from scans or phone photos. Agent-facing CLI: every command returns a JSON envelope."
+requires-python = ">=3.9"
+dependencies = ["reportlab", "qrcode", "opencv-python-headless", "pymupdf", "numpy", "zxing-cpp", "pillow"]
+
+[project.optional-dependencies]
+humanize = ["edsl"]
+heic = ["pillow-heif"]
+
+[project.scripts]
+bubblesheet = "bubblesheet.cli:main"
+
+[tool.setuptools]
+packages = ["bubblesheet", "bubblesheet.guides", "bubblesheet.quickstart"]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+bubblesheet = "src/bubblesheet"
+"bubblesheet.guides" = "skills/bubblesheet"
+"bubblesheet.quickstart" = "example/quickstart"
+
+[tool.setuptools.package-data]
+"bubblesheet.guides" = ["*.md"]
+"bubblesheet.quickstart" = ["*.json"]

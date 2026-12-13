@@ -1,0 +1,426 @@
+"""Sheet layout and PDF generation."""
+import hashlib
+import json
+import string
+import tempfile
+from pathlib import Path
+
+from .envelope import BubbleError
+from .forms import assign, printed_questions
+
+import cv2
+import qrcode
+from reportlab.lib.pagesizes import A4, letter
+from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+# ---- geometry, all in millimetres, origin at the top-left of the page ----
+MARGIN = 10.0      # page edge -> corner marker
+MARKER = 12.0      # corner marker size (ArUco 4x4, 6x6 cells of 2 mm)
+QR_SIZE = 24.0
+GRID_TOP = 48.0
+BUBBLE_R = 2.5     # bubble radius (5 mm bubbles)
+PITCH = 8.0        # centre-to-centre distance between options
+ROW = 7.5          # centre-to-centre distance between question rows
+BLOCK = 5          # rows per block
+BLOCK_GAP = 3.0    # extra space between blocks of 5
+NUM_W = 11.0       # width reserved for the question number
+GUTTER = 7.0       # space between question columns
+ALIGN = 3.0        # small black alignment square printed beside every block of rows
+MULTI_TYPES = {"checkbox", "top_k"}
+
+FONT, FONT_B = "Helvetica", "Helvetica-Bold"
+for reg, bold in [
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ("/Library/Fonts/Arial Unicode.ttf", "/Library/Fonts/Arial Unicode.ttf"),
+    ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+]:
+    try:  # a Unicode font, so names outside Western European alphabets print correctly
+        pdfmetrics.registerFont(TTFont("Sheet", reg))
+        pdfmetrics.registerFont(TTFont("Sheet-Bold", bold))
+        FONT, FONT_B = "Sheet", "Sheet-Bold"
+        break
+    except Exception:
+        pass
+
+
+def die(msg):
+    raise BubbleError("VALIDATION_ERROR", msg, exit_code=5)
+
+
+# ---------------------------------------------------------------- inputs
+def load_questions(data):
+    raw = data["questions"] if isinstance(data, dict) else data
+    questions, skipped = [], []
+    for q in raw:
+        opts = q.get("question_options")
+        if not isinstance(opts, list) or len(opts) < 2:
+            skipped.append(q.get("question_name", "?"))
+            continue
+        if len(opts) > 26:
+            die(f"question {q.get('question_name')} has more than 26 options")
+        questions.append({
+            "number": len(questions) + 1,
+            "name": q["question_name"],
+            "text": q.get("question_text", ""),
+            "type": q.get("question_type", "multiple_choice"),
+            "multi": q.get("question_type") in MULTI_TYPES,
+            "options": opts,
+            "labels": option_labels(opts),
+            "min_selections": q.get("min_selections"),
+            "max_selections": q.get("max_selections"),
+        })
+    if not questions:
+        die("no questions with question_options found in the survey")
+    names = [q["name"] for q in questions]
+    if len(set(names)) != len(names):
+        die("question_name values must be unique")
+    return questions, skipped, raw
+
+
+def option_labels(opts):
+    low = [str(o).strip().lower() for o in opts]
+    if set(low) in ({"true", "false"}, {"yes", "no"}):
+        return [s[0].upper() for s in low]                       # T/F or Y/N
+    if all(s.lstrip("-").isdigit() and len(s) <= 2 for s in low):
+        return [str(o) for o in opts]                            # numeric scale
+    return list(string.ascii_uppercase[: len(opts)])
+
+
+def load_roster(data):
+    if isinstance(data, dict):
+        data = data.get("scenarios") or data.get("agent_list") or data.get("students") or die(
+            "roster must be a list of students")
+    students = []
+    for i, item in enumerate(data, 1):
+        if isinstance(item, str):
+            item = {"name": item}
+        item = item.get("traits", item)
+        sid = item.get("id", item.get("student_id", f"S{i:03d}"))
+        name = item.get("name", item.get("student_name", str(sid)))
+        sid = str(sid).strip()
+        if "|" in sid or not sid:
+            die(f"student id {sid!r} is empty or contains '|'")
+        students.append({"id": sid, "name": str(name).strip()})
+    ids = [s["id"] for s in students]
+    if not ids:
+        die("the roster must contain at least one student")
+    if len(set(ids)) != len(ids):
+        die("student ids must be unique")
+    return students
+
+
+# ---------------------------------------------------------------- layout
+def build_layout(questions, page_w, page_h):
+    markers = {
+        "0": [MARGIN, MARGIN],
+        "1": [page_w - MARGIN - MARKER, MARGIN],
+        "2": [MARGIN, page_h - MARGIN - MARKER],
+        "3": [page_w - MARGIN - MARKER, page_h - MARGIN - MARKER],
+    }
+    left, right = 14.0, page_w - 14.0
+    bottom = page_h - MARGIN - MARKER - 4.0
+    max_opts = max(len(q["options"]) for q in questions)
+    col_w = NUM_W + max_opts * PITCH + GUTTER
+    if col_w - GUTTER > right - left:
+        die(f"{max_opts} options do not fit across the page")
+    n_cols = int((right - left + GUTTER) // col_w)
+    rows = 0
+    while GRID_TOP + (rows + 1) * ROW + (rows // BLOCK) * BLOCK_GAP <= bottom:
+        rows += 1
+    per_page = rows * n_cols
+    x0 = left + ((right - left) - (n_cols * col_w - GUTTER)) / 2
+    for i, q in enumerate(questions):
+        page, k = divmod(i, per_page)
+        col, row = divmod(k, rows)
+        y = GRID_TOP + ROW / 2 + row * ROW + (row // BLOCK) * BLOCK_GAP
+        bx = x0 + col * col_w + NUM_W + PITCH / 2
+        q["page"] = page + 1
+        q["bubbles"] = [[round(bx + j * PITCH, 3), round(y, 3)] for j in range(len(q["options"]))]
+        q["_block"] = (page + 1, col, row // BLOCK, round(x0 + col * col_w + 0.5, 3))
+    # one alignment square per block, level with the middle of the block's rows; the reader
+    # uses them to correct for paper that is not perfectly flat (phone photos)
+    blocks = {}
+    for q in questions:
+        blocks.setdefault(q.pop("_block"), []).append(q["bubbles"][0][1])
+    align = [{"page": k[0], "x": k[3], "y": round((min(ys) + max(ys)) / 2, 3)} for k, ys in blocks.items()]
+    return {
+        "align_marks": align,
+        "align_mm": ALIGN,
+        "page_mm": [page_w, page_h],
+        "markers": markers,
+        "marker_mm": MARKER,
+        "qr_mm": [page_w - MARGIN - MARKER - 6.0 - QR_SIZE, MARGIN, QR_SIZE],
+        "bubble_r_mm": BUBBLE_R,
+        "pitch_mm": PITCH,
+        "n_pages": questions[-1]["page"],
+    }
+
+
+# ---------------------------------------------------------------- drawing
+class Page:
+    """Thin wrapper so everything can be drawn in mm from the top-left."""
+
+    def __init__(self, c, page_h):
+        self.c, self.h = c, page_h
+
+    def X(self, x):
+        return x * mm
+
+    def Y(self, y):
+        return (self.h - y) * mm
+
+    def cells(self, matrix, x, y, size):
+        n = len(matrix)
+        cell = size / n
+        self.c.setFillGray(0)
+        for r, row in enumerate(matrix):
+            for col, on in enumerate(row):
+                if on:  # slight overlap avoids hairline gaps between cells
+                    self.c.rect(self.X(x + col * cell), self.Y(y + (r + 1) * cell),
+                                cell * mm + 0.2, cell * mm + 0.2, stroke=0, fill=1)
+
+    def text(self, x, y, s, size=9, bold=False, gray=0.0, align="left", max_w=None):
+        font = FONT_B if bold else FONT
+        if max_w:
+            while size > 6 and pdfmetrics.stringWidth(s, font, size) > max_w * mm:
+                size -= 0.5
+        self.c.setFont(font, size)
+        self.c.setFillGray(gray)
+        fn = {"left": self.c.drawString, "right": self.c.drawRightString,
+              "center": self.c.drawCentredString}[align]
+        fn(self.X(x), self.Y(y), s)
+
+    def bubble(self, x, y, square, label=None, filled=False):
+        self.c.setStrokeGray(0.0 if filled else 0.55)
+        self.c.setFillGray(0.0)
+        self.c.setLineWidth(0.7)
+        r = BUBBLE_R * mm
+        if square:
+            self.c.rect(self.X(x) - r, self.Y(y) - r, 2 * r, 2 * r, stroke=1, fill=int(filled))
+        else:
+            self.c.circle(self.X(x), self.Y(y), r, stroke=1, fill=int(filled))
+        if label and not filled:
+            self.text(x, y + 0.85, label, size=6.5 if len(label) < 2 else 5.5, gray=0.6, align="center")
+
+
+ARUCO = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+
+
+def marker_matrix(marker_id):
+    img = cv2.aruco.generateImageMarker(ARUCO, marker_id, 6)   # 6x6 px = 6x6 cells
+    return [[px == 0 for px in row] for row in img]
+
+
+def qr_matrix(payload):
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_Q, border=0)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    return qr.get_matrix()
+
+
+def draw_submit_qr(p, layout, url):
+    """Keep the personal URL and its quiet zone outside the grading reader's crop."""
+    x, y, size = layout["page_mm"][0] - 96, 9, 30
+    p.cells(qr_matrix(url), x, y, size)
+    p.text(x + size / 2, 44, "SCAN ME to submit", size=9, bold=True, align="center")
+    p.c.linkURL(url, (p.X(x-2), p.Y(45), p.X(x+size+2), p.Y(y-2)), relative=0)
+    qx, _, qs = layout["qr_mm"]
+    p.text(qx + qs / 2, 39, "Grading ID", size=8, gray=0.3, align="center")
+
+
+def draw_questions(p, layout):
+    """Use the open area below a short quiz's grid without moving any bubbles."""
+    width, height = layout["page_mm"]
+    questions = layout["questions"]
+    y = max(q["bubbles"][0][1] for q in questions) + 10
+    available = height - MARGIN - MARKER - 4 - y
+    text_width = width - 46
+    blocks = []
+
+    def wrap(text, size, space):
+        lines = simpleSplit(str(text), FONT, size, space * mm)
+        if any(pdfmetrics.stringWidth(line, FONT, size) > space * mm for line in lines):
+            die("question text is too wide for the sheet. Use --no-questions for a separate handout")
+        return lines
+
+    for q in questions:
+        prompt = q["text"] + (" (choose all that apply)" if q["multi"] else "")
+        lines = wrap(prompt, 11, text_width)
+        cols = min(4, len(q["options"]))
+        while cols > 1 and any(pdfmetrics.stringWidth(str(o), FONT, 10.5) > (text_width / cols - 9) * mm
+                               for o in q["options"]):
+            cols //= 2
+        options = [wrap(o, 10.5, text_width / cols - 9) for o in q["options"]]
+        rows = [options[i:i+cols] for i in range(0, len(options), cols)]
+        block_height = 10 + 5 * (len(lines) + sum(max(map(len, row)) for row in rows))
+        blocks.append((q, lines, cols, rows, block_height))
+    spare = available - sum(block[-1] for block in blocks)
+    if layout["n_pages"] != 1 or spare < 0:
+        die("questions do not fit below the grid. Use --no-questions for a separate handout")
+    for q, lines, cols, rows, block_height in blocks:
+        p.c.setStrokeGray(.7)
+        p.c.setLineWidth(.55)
+        p.c.line(p.X(16), p.Y(y), p.X(width - 16), p.Y(y))
+        top = y + 7 + min(3, spare / len(blocks) / 3)
+        p.text(16, top, f"{q['number']:02}", 13, bold=True, gray=.25)
+        for line in lines:
+            p.text(30, top, line, 11)
+            top += 5
+        top += 2
+        for r, row in enumerate(rows):
+            for col, option in enumerate(row):
+                x = 30 + col * text_width / cols
+                p.text(x, top, q["labels"][r * cols + col], 10, bold=True, gray=.25)
+                for j, line in enumerate(option):
+                    p.text(x + 7, top + j * 5, line, 10.5)
+            top += max(map(len, row)) * 5
+        y += block_height + min(8, spare / len(blocks))
+
+
+def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=False):
+    W, H = layout["page_mm"]
+    title, survey_id = layout["title"], layout["survey_id"]
+    p = Page(c, H)
+    for mid, (x, y) in layout["markers"].items():
+        p.cells(marker_matrix(int(mid)), x, y, MARKER)
+    qx, qy, qs = layout["qr_mm"]
+    p.cells(qr_matrix(f"BS1|{survey_id}|{student['id']}|{page_no}"), qx, qy, qs)
+
+    tx = MARGIN + MARKER + 6
+    room = (W - 96 if submit_url else qx) - tx - 5
+    p.text(tx, 17, student["name"], size=16, bold=True, max_w=room)
+    p.text(tx, 23.5, f"ID {student['id']}", size=10, max_w=room)
+    p.text(tx, 29.5, title, size=10, gray=0.25, max_w=room)
+    if submit_url:
+        draw_submit_qr(p, layout, submit_url)
+        p.text(tx, 37, "Fill marks completely with dark pencil or black pen.", size=8, max_w=room)
+        p.text(tx, 42.5, "Circles: choose one. Squares: choose all that apply.", size=8, max_w=room)
+    else:
+        p.text(tx, 37, "Fill each bubble completely with dark pencil or black pen. Erase changes fully.",
+               size=8, max_w=W - 2 * tx)
+        y = 42.5
+        p.bubble(tx + 2.5, y - 1, False)
+        p.text(tx + 6.5, y, "choose one", size=8)
+        p.bubble(tx + 30, y - 1, True)
+        p.text(tx + 34, y, "choose all that apply", size=8)
+        p.bubble(tx + 71, y - 1, False, filled=True)
+        p.text(tx + 75, y, "a correctly filled bubble", size=8)
+
+    c.setFillGray(0)
+    for m in layout["align_marks"]:
+        if m["page"] == page_no:
+            c.rect(p.X(m["x"] - ALIGN / 2), p.Y(m["y"] + ALIGN / 2), ALIGN * mm, ALIGN * mm, stroke=0, fill=1)
+    for q in layout["questions"]:
+        if q["page"] != page_no:
+            continue
+        bx, by = q["bubbles"][0]
+        p.text(bx - PITCH / 2 - 1.0, by + 1.1, str(q["number"]), size=9, bold=True, align="right")
+        for (x, yb), label in zip(q["bubbles"], q["labels"]):
+            p.bubble(x, yb, q["multi"], label)
+
+    if include_questions:
+        draw_questions(p, layout)
+    p.text(W / 2, H - MARGIN - 4, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
+           size=7, gray=0.35, align="center", max_w=W - 2 * (MARGIN + MARKER + 6))
+    p.text(W / 2, H - MARGIN - 0.5, "Do not write on the black squares or the code.",
+           size=7, gray=0.35, align="center")
+    c.showPage()
+
+
+def write_sheets(layout, path, include_questions=False, links=None):
+    """Only replace the PDF after all pages render successfully."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        target = Path(tmp) / path.name
+        c = canvas.Canvas(str(target), pagesize=letter if layout["paper"] == "letter" else A4)
+        c.setTitle(layout["title"])
+        for student in layout["students"]:
+            form = dict(layout, questions=printed_questions(layout, student["id"]))
+            for page_no in range(1, layout["n_pages"] + 1):
+                draw_sheet(c, form, student, page_no, links[student["id"]] if links else None,
+                           include_questions)
+        c.save()
+        target.chmod(0o600)
+        target.replace(path)
+
+
+def draw_handout(path, layout, pagesize):
+    c = canvas.Canvas(str(path), pagesize=pagesize)
+    Wpt, Hpt = pagesize
+    left, width = 20 * mm, Wpt - 40 * mm
+    title = layout["title"]
+
+    def start_page():
+        nonlocal y, page
+        page += 1
+        y = Hpt - 20 * mm
+        if student:
+            label = f"{student['name']}   /   ID {student['id']}   /   Form {layout['survey_id']}   /   Page {page}"
+            Page(c, Hpt / mm).text(20, 13, label, size=9, bold=True, max_w=width / mm)
+
+    def line(s, font, size, indent=0.0, gap=1.25):
+        nonlocal y
+        for part in simpleSplit(s, font, size, width - indent) or [""]:
+            if y < 18 * mm:
+                c.showPage()
+                start_page()
+            c.setFont(font, size)
+            c.drawString(left + indent, y, part)
+            y -= size * gap
+
+    for student in (layout["students"] if "forms" in layout else [None]):
+        page, y = 0, 0
+        start_page()
+        line(title, FONT_B, 15, gap=1.6)
+        questions = printed_questions(layout, student["id"]) if student else layout["questions"]
+        for q in questions:
+            y -= 5
+            hint = "  (choose all that apply)" if q["multi"] else ""
+            line(f"{q['number']}.  {q['text']}{hint}", FONT_B, 10.5)
+            for label, opt in zip(q["labels"], q["options"]):
+                line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
+        c.showPage()
+    c.save()
+
+
+# ---------------------------------------------------------------- build
+def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None):
+    """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
+    questions, skipped, _ = load_questions(survey)
+    pagesize = letter if paper == "letter" else A4
+    page_w, page_h = round(pagesize[0] / mm, 2), round(pagesize[1] / mm, 2)
+    if randomization:
+        forms = assign(questions, students, randomization)
+        # Use the same grid and page count for every selection, even with mixed option counts.
+        widest = max(len(entry["option_order"]) for form in forms.values() for entry in form)
+        slots = [{"number": i + 1, "options": range(widest)}
+                 for i in range(randomization["sample"] or len(questions))]
+        layout = build_layout(slots, page_w, page_h)
+        for slot in slots:
+            del slot["options"]
+        layout.update(forms=forms, slots=slots, randomization=randomization)
+        fingerprint = json.dumps([paper, questions, layout], sort_keys=True)
+        survey_id = hashlib.sha256(fingerprint.encode()).hexdigest()[:12]
+    else:
+        layout = build_layout(questions, page_w, page_h)
+        fingerprint = json.dumps([[q["name"], q["type"], q["options"]] for q in questions], sort_keys=True)
+        survey_id = hashlib.sha1((fingerprint + paper).encode()).hexdigest()[:8]
+
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    layout.update(version=3 if randomization else 2, survey_id=survey_id, title=title, paper=paper,
+                  questions=questions, students=students)
+    write_sheets(layout, out / "sheets.pdf", include_questions)
+    (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
+    files = {"sheets": str(out / "sheets.pdf"), "layout": str(out / "layout.json")}
+    if handout:
+        draw_handout(out / "questions.pdf", layout, pagesize)
+        files["handout"] = str(out / "questions.pdf")
+    return {"form_id": survey_id, "students": len(students), "questions": len(layout.get("slots", questions)),
+            "pool_size": len(questions), "randomization": randomization,
+            "questions_on_sheet": include_questions,
+            "pages_per_student": layout["n_pages"], "sheets_to_print": len(students) * layout["n_pages"],
+            "skipped_questions": skipped, "files": files}

@@ -1,0 +1,164 @@
+"""Test helper: fake a scanned stack or a set of phone photos from sheets.pdf, with known answers."""
+import json
+import random
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pymupdf
+
+from .forms import printed_questions
+
+
+def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
+    rng = random.Random(seed)
+    nrng = np.random.default_rng(seed)
+
+    students, n_pages = layout["students"], layout["n_pages"]
+    DPI = 200
+    S = DPI / 25.4
+    R = layout["bubble_r_mm"] * S
+    doc = pymupdf.open(sheets)
+    absent = set(s["id"] for s in rng.sample(students, skip))
+    truth, pages, bad_photos = {}, [], []
+    BAD = ["blur", "cropped", "folded"] if phone else []
+
+
+    def phone_photo(img, bad=None):
+        """Sheet lying on a desk, photographed by hand."""
+        h, w = img.shape
+        ow, oh = 1500, 2000
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        if bad == "folded":                                   # sharp crease: lower half shifted 6 mm
+            img = cv2.remap(img, xs + np.where(ys > h * 0.55, 47, 0).astype(np.float32), ys, cv2.INTER_LINEAR,
+                            borderValue=255)
+        elif rng.random() < 0.5:                              # gently curved paper, up to about 5 mm of bow
+            bow, sag = rng.uniform(-40, 40), rng.uniform(-25, 25)
+            img = cv2.remap(img, xs + bow * np.sin(np.pi * ys / h), ys + sag * np.sin(np.pi * xs / w),
+                            cv2.INTER_LINEAR, borderValue=255)
+        desk = cv2.resize(nrng.normal(rng.randint(60, 140), 14, (25, 19)).clip(0, 255).astype(np.uint8), (ow, oh),
+                          interpolation=cv2.INTER_CUBIC)
+        mx, my = ow * 0.07, oh * 0.07
+        quad = np.float32([[mx, my], [ow - mx, my], [ow - mx, oh - my], [mx, oh - my]])
+        quad += np.float32([[rng.uniform(-1, 1) * ow * 0.05, rng.uniform(-1, 1) * oh * 0.05] for _ in range(4)])
+        R = cv2.getRotationMatrix2D((ow / 2, oh / 2), rng.uniform(-8, 8), 1.0)
+        quad = cv2.transform(quad.reshape(-1, 1, 2), R).reshape(-1, 2)
+        if bad == "cropped":
+            quad[:, 0] += ow * 0.13                           # one side slides out of the frame
+        H = cv2.getPerspectiveTransform(np.float32([[0, 0], [w, 0], [w, h], [0, h]]), np.float32(quad))
+        out = cv2.warpPerspective(img, H, (ow, oh), dst=desk, flags=cv2.INTER_AREA, borderMode=cv2.BORDER_TRANSPARENT)
+        # light falls off across the picture, and a soft-edged shadow (hand / phone) covers part of it
+        ang = rng.uniform(0, 2 * np.pi)
+        gy, gx = np.mgrid[0:oh // 4, 0:ow // 4].astype(np.float32)
+        ramp = (gx * np.cos(ang) + gy * np.sin(ang))
+        ramp = (ramp - ramp.min()) / (ramp.max() - ramp.min())
+        light = rng.uniform(0.68, 0.85) + (1 - rng.uniform(0.68, 0.85)) * ramp
+        a2 = rng.uniform(0, 2 * np.pi)
+        side = (gx - ow / 8) * np.cos(a2) + (gy - oh / 8) * np.sin(a2) + rng.uniform(-80, 80)
+        light *= np.where(side > 0, rng.uniform(0.55, 0.8), 1.0).astype(np.float32)
+        light = cv2.GaussianBlur(light, (0, 0), rng.uniform(4, 12))
+        light = cv2.resize((light * 255).clip(0, 255).astype(np.uint8), (ow, oh), interpolation=cv2.INTER_LINEAR)
+        out = cv2.multiply(out, light, scale=1 / 255)
+        out = cv2.GaussianBlur(out, (0, 0), 7 if bad == "blur" else rng.uniform(0.6, 1.3))
+        noise = nrng.normal(0, 5, out.shape)
+        out = np.clip(out + noise, 0, 255).astype(np.uint8)
+        k = rng.choice([0, 0, 1, 2, 3])                       # some shot sideways or upside down
+        return np.rot90(out, k).copy()
+
+
+
+    def pencil(img, x, y, level, cover=1.0):
+        """A hand-filled bubble: an uneven dark blob."""
+        blob = np.full(img.shape, 255, np.uint8)
+        cx, cy = x * S + rng.uniform(-3, 3), y * S + rng.uniform(-3, 3)
+        axes = (int(R * cover * rng.uniform(0.85, 1.05)), int(R * cover * rng.uniform(0.85, 1.05)))
+        cv2.ellipse(blob, (int(cx), int(cy)), axes, rng.uniform(0, 180), 0, 360, int(level), -1, cv2.LINE_AA)
+        x0, y0 = int(cx - 2 * R), int(cy - 2 * R)
+        patch = blob[y0:y0 + int(4 * R), x0:x0 + int(4 * R)]
+        tex = nrng.normal(0, 18, patch.shape)
+        patch[:] = np.where(patch < 250, np.clip(patch + tex, 0, 255), patch).astype(np.uint8)
+        np.minimum(img, blob, out=img)
+
+
+    for si, s in enumerate(students):
+        if s["id"] in absent:
+            continue
+        truth[s["id"]] = {}
+        questions = printed_questions(layout, s["id"])
+        for p in range(n_pages):
+            pix = doc[si * n_pages + p].get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
+            img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width).copy()
+            dark = rng.choice([35, 60, 90, 115])            # this student's pencil pressure
+            for q in [q for q in questions if q["page"] == p + 1]:
+                n = len(q["options"])
+                roll = rng.random()
+                kind = "clean"
+                if q["multi"]:
+                    marks = sorted(rng.sample(range(n), rng.randint(1, min(3, n))))
+                    if roll < 0.04:
+                        kind = "unclear"
+                else:
+                    marks = [rng.randrange(n)]
+                    if roll < 0.03:
+                        kind, marks = "blank", []
+                    elif roll < 0.06:
+                        kind, marks = "double", sorted(rng.sample(range(n), 2))
+                    elif roll < 0.12:
+                        kind = "erased"                      # changed their mind; residue left behind
+                    elif roll < 0.15:
+                        kind = "faint"
+                for j in marks:
+                    x, y = q["bubbles"][j]
+                    pencil(img, x, y, 185 if kind == "faint" else dark + rng.uniform(-10, 10))
+                if kind in ("erased", "unclear"):
+                    others = [j for j in range(n) if j not in marks]
+                    if others:
+                        x, y = q["bubbles"][rng.choice(others)]
+                        pencil(img, x, y, 222 if kind == "erased" else 150, 0.9)
+                    else:
+                        kind = "clean"
+                truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
+
+            if phone:
+                bad = BAD.pop() if BAD and si % 3 == 1 else None
+                if bad:
+                    bad_photos.append({"student_id": s["id"], "page": p + 1, "defect": bad})
+                pages.append(cv2.imencode(".jpg", phone_photo(img, bad), [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes())
+                continue
+            # scanner effects: skew, shift, scale, sometimes fed upside down, noise, blur, JPEG
+            h, w = img.shape
+            angle = rng.uniform(-2.5, 2.5) + (180 if rng.random() < 0.25 else 0)
+            M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, rng.uniform(0.97, 1.01))
+            M[:, 2] += [rng.uniform(-15, 15), rng.uniform(-15, 15)]
+            img = cv2.warpAffine(img, M, (w, h), borderValue=int(rng.uniform(235, 255)))
+            img = cv2.GaussianBlur(img, (3, 3), 0)
+            img = cv2.add(cv2.subtract(img, int(rng.uniform(0, 25))),      # grey-ish paper
+                          nrng.normal(0, 6, img.shape).clip(0, 255).astype(np.uint8))
+            ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 55])
+            pages.append(jpg.tobytes())
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    if phone:
+        (out / "photos").mkdir(exist_ok=True)
+        for f in (out / "photos").glob("*.jpg"):
+            f.unlink()
+        rng.shuffle(pages)
+        for i, jpg in enumerate(pages, 1):
+            (out / "photos" / f"IMG_{i:04d}.jpg").write_bytes(jpg)
+        (out / "truth.json").write_text(json.dumps({"absent": sorted(absent), "bad_photos": bad_photos, "answers": truth}))
+        return {"kind": "phone photos", "inputs": str(out / "photos"), "count": len(pages),
+                "deliberately_bad": bad_photos, "absent": sorted(absent), "truth": str(out / "truth.json")}
+
+    rng.shuffle(pages)
+    blank = np.full((2200, 1700), 250, np.uint8)                  # a stray blank page in the stack
+    pages.insert(len(pages) // 2, cv2.imencode(".jpg", blank)[1].tobytes())
+
+    pdf = pymupdf.open()
+    for jpg in pages:
+        page = pdf.new_page(width=612, height=792)
+        page.insert_image(page.rect, stream=jpg)
+    pdf.save(out / "scan.pdf")
+    (out / "truth.json").write_text(json.dumps({"absent": sorted(absent), "answers": truth}))
+    return {"kind": "scanner pdf", "inputs": str(out / "scan.pdf"), "count": len(pages),
+            "deliberately_bad": [{"defect": "stray blank page"}], "absent": sorted(absent), "truth": str(out / "truth.json")}

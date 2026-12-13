@@ -1,0 +1,164 @@
+---
+name: bubblesheet-exams
+description: Run a paper multiple-choice exam from an EDSL survey with the bubblesheet CLI - build one printable answer sheet per student, collect phone photos through an EDSL humanize upload survey (or scans), read the answers, resolve uncertain marks with the instructor, and grade. Use when an instructor wants to make, collect, read or grade bubble sheets.
+---
+
+# Bubble-sheet exams with the `bubblesheet` CLI
+
+For an interactive practice exam run `bubblesheet guide` and follow the instructions
+using only the included fictional data.
+
+You are guiding an instructor through a paper exam whose questions are an EDSL survey. The
+`bubblesheet` CLI does all the exact work (laying out sheets, reading marks, grading). Your job is to
+prepare its inputs, run it, explain what came back, and bring the instructor every decision that is theirs.
+
+## Ground rules
+
+1. **Never read bubbles yourself.** Do not look at a photo and decide what a student marked, and do not
+   edit files under `results/`. Answers come only from `bubblesheet read`, and corrections only from
+   `bubblesheet correct` with an answer the instructor gave you for that specific item.
+2. **Corrections are the instructor's.** For each review item, show them the image and what was detected,
+   and ask. You may say what you think the image shows, clearly marked as your impression. Never batch-accept.
+3. **Stop on mismatches.** If a command warns that the form changed, the roster changed after sheets were
+   built, or key entries do not match the survey, tell the instructor before doing anything else. Printed
+   sheets can only be read with the `sheets/layout.json` from the same build.
+4. **Ask before anything leaves the machine.** `deploy` publishes a survey on Expected Parrot and creates
+   personal links; `fetch` downloads student photos. Confirm with the instructor first.
+5. **Personal links are credentials.** `upload/links.csv` has one link per student. Never print its
+   contents or paste links into chat; tell the instructor where the file is.
+6. **Report scores as provisional** while any answer still needs review or any student is missing.
+
+## How the CLI talks
+
+Every command prints one JSON envelope on stdout and nothing else:
+
+    {"status": "ok", "data": {...}, "warnings": [...]}
+    {"status": "error", "error": {"code": "...", "message": "...", "suggestion": "..."}}
+
+- Read `data.next_steps` after every command; it names the next command.
+- Always relay `warnings` to the instructor in plain words.
+- On `error`, follow `error.suggestion`. Exit codes: 2 usage, 3 not found / not ready, 4 auth,
+  5 validation, 6 remote (network or Expected Parrot).
+- Pass `--project DIR` on every command. One exam is one folder; all state is in it.
+- `bubblesheet status --project DIR` tells you where an exam stands. Run it first in any new session.
+- `bubblesheet commands` lists commands; `bubblesheet <command> --help` returns the options (also JSON).
+
+## Stage 1: set up the exam (before exam day)
+
+Gather three things from the instructor:
+
+- **Survey**: an EDSL survey as JSON (`Survey.to_dict()`), or its Expected Parrot UUID (`--coop`).
+  If they only have questions in a document, build the survey with EDSL first. Use
+  `QuestionMultipleChoice` for choose-one, `QuestionCheckBox` for choose-all-that-apply, and a
+  multiple-choice question with options `["True", "False"]` for true/false. Give every question a unique
+  `question_name`. Questions without options (free text) cannot go on the sheet.
+- **Roster**: JSON `[{"id": "1001", "name": "..."}]` or a CSV with `id,name` columns.
+- **Answer key** (optional, can be added later): JSON `{"question_name": "option text"}`, with a list of
+  option texts for checkbox questions. Letters (`"B"`, `["A","C"]`) also work.
+
+Then:
+
+    bubblesheet setup --project exams/unit3 --survey survey.json --roster roster.csv --key key.json --title "Unit 3 Quiz"
+
+Add `--no-upload-survey` if sheets will be scanned, `--paper a4` outside North America. `setup` is the
+same as running `import-survey`, `import-roster`, `import-key`, `build-sheets`, `build-upload-survey`
+one by one; use the single commands to change one thing later (then rebuild what `status` says is out of date).
+
+Tell the instructor:
+
+- Print `sheets/sheets.pdf` single-sided at 100% scale (actual size, never fit-to-page). Each sheet has
+  a student's name on it and must go to that student.
+- The default `--no-questions` layout keeps questions in `sheets/questions.pdf`.
+  Use `--no-handout` to skip generating that booklet. For a short quiz, add
+  `--include-questions` to `setup` or `build-sheets` to print the questions below the grid.
+- Circles are choose-one, squares are choose-all-that-apply.
+- Suggest `bubblesheet simulate --project DIR --phone` if they want to see the reader tested on fake
+  photos first. `silent_errors` in its result must be 0.
+
+### Personalized versions
+
+For a pool, pass `--sample N` to `setup` or `build-sheets`. Each student gets a distinct
+subset without replacement. Add `--shuffle-questions` and `--shuffle-options`
+independently. Check for references to question numbers or choice positions
+before shuffling. Keep the key in original survey order. Preserve the generated
+layout and seed. Reprint with the existing settings by omitting the randomization
+flags. Use a fresh project for a new exam.
+
+Match each personalized booklet to the student ID and form on the answer sheet.
+Keep `grading/forms-<form_id>.csv` private. It contains the printed and original
+keys. Use printed numbers and letters for `correct`. Results by item use the
+original option labels.
+
+## Stage 2: collect the sheets
+
+**Phone upload (EDSL humanize).** After the instructor agrees:
+
+    bubblesheet deploy --project exams/unit3
+
+This publishes the upload survey (one file-upload question per sheet page) with the roster attached, so
+each student has a personal link and every upload is tied to a student. It needs `EXPECTED_PARROT_API_KEY`.
+Links are written to `upload/links.csv`; the instructor sends each student their own.
+Students photograph the sheet lying flat with all four corner squares in the picture, then hand in the paper too.
+
+If personal QR codes are requested, run `bubblesheet build-sheets --project exams/unit3 --submit-qr`
+after deploying. Use `--no-questions` for `sheets/sheets-submit.pdf` or `--include-questions`
+for `sheets/quiz-submit.pdf`. Keep these PDFs private just like `upload/links.csv`. Students scan
+**SCAN ME to submit** and keep both codes and all four corners visible in the photo.
+
+After the exam:
+
+    bubblesheet fetch --project exams/unit3
+
+`data.students_with_no_upload` lists who has not uploaded yet.
+
+**Scanner instead.** Skip deploy and fetch. Scan the stack (200-300 dpi, grayscale or colour, any order)
+and pass the file in stage 3.
+
+**Photos by another route.** Put the image files in the project's `uploads/` folder.
+
+If `deploy` or `fetch` fails with a remote error, do not retry in a loop. Report the message; the
+instructor can collect photos another way and you continue from `uploads/`.
+
+## Stage 3: read, review, grade
+
+    bubblesheet read --project exams/unit3                 # reads uploads/
+    bubblesheet read --project exams/unit3 scan.pdf        # or a scan / folder
+
+Go through the result with the instructor in this order:
+
+1. **`unusable_inputs`**: photos that were refused (cut off, blurred, folded), with the reason and,
+   when known, who uploaded them. Nothing was guessed from these.
+2. **`students_missing_or_incomplete`**: students with no usable sheet. This is the list of paper sheets
+   to pull. Scan or photograph those, add the files to `uploads/` (or pass them to `read`), and read again.
+3. **`notes`**: for example a sheet uploaded by a different student than its owner. Always raise these.
+4. **`answers_needing_review`**: then run
+
+       bubblesheet review --project exams/unit3
+
+   Each item has the student, question, issue (`blank`, `multiple marks`, `faint mark`, `unclear mark`),
+   what was detected, the valid answers, and an image path. Show the image, ask, then record:
+
+       bubblesheet correct --project exams/unit3 --student 1004 --question 17 --answer B
+
+   Use `A+C` for several boxes, `-` for a real blank, and the detected letters to accept as read.
+   Corrections are stored in `corrections.json` or `corrections-<form_id>.json` for
+   randomized forms and survive a later `read` of the same form.
+5. **Scores**: `score_summary` and `files.responses` (one row per student), `files.items` (per-question
+   percent correct, useful for spotting a wrong key), `files.results_json` (full option text, EDSL form).
+
+If the key arrives or changes after reading: `bubblesheet import-key --key key.json`, then
+`bubblesheet grade` (no images are re-read).
+
+Finish by telling the instructor where `results/responses.csv` is, how many answers were corrected by
+them, and anything still open.
+
+## Things that go wrong
+
+| What you see | What to do |
+|---|---|
+| `NOT_READY` | Run the command named in `suggestion`; `status` shows the stage |
+| Warning "the form changed" after `build-sheets` | Sheets printed before the change cannot be read. Ask whether sheets were already printed; if so, undo the survey change instead |
+| Many photos refused | Remind students: flat on a desk, whole page, all four corner squares, no glare. A retake replaces the earlier photo automatically |
+| A whole class shows mostly wrong answers on some questions | Check `items.csv` and ask the instructor to verify the key for those questions |
+| Lots of `unclear mark` on choose-all-that-apply questions | Expected: boxes are judged one by one, so the reader is cautious. Review them with the instructor |
+| `check-photo` says unusable for a photo that looks fine | Trust the tool; ask for a retake or use the paper sheet |
