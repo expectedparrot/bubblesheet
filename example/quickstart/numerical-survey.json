@@ -33,9 +33,9 @@
   },
   {
    "question_name": "decimal",
-   "question_text": "Express three quarters as a decimal.",
+   "question_text": "Express three eighths as a percentage.",
    "min_value": 0,
-   "max_value": 1.0,
+   "max_value": 100,
    "question_type": "numerical",
    "edsl_version": "1.0.9",
    "edsl_class_name": "QuestionBase"
@@ -62,7 +62,7 @@
    "In what year did the American Revolution begin with the battles of Lexington and Concord?",
    "What is the square of 3?",
    "Which fraction is equivalent to 25%?",
-   "Express three quarters as a decimal.",
+   "Express three eighths as a percentage.",
    "Estimate the square root of 50 to the nearest whole number."
   ],
   "data": {}

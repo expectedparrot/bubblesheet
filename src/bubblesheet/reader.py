@@ -8,7 +8,7 @@ import numpy as np
 
 from .envelope import BubbleError
 from .forms import original_indexes, printed_questions
-from .rulers import accepted_ticks, label, number, read_x
+from .rulers import continuous, label, number, read_x, reported, ruler_key
 
 PX = 8                 # pixels per mm in the straightened page (about 200 dpi)
 LO = 0.12              # darkness below this is never a mark
@@ -280,6 +280,8 @@ def classify_page(scores, questions):
 def letters(q, picked):
     if picked is None:
         return "?"
+    if continuous(q):
+        return label(number(to_answer(q, picked))) if picked else ""
     separator = " or " if q["type"] == "numerical" else "+"
     return separator.join(q["labels"][j] for j in picked)
 
@@ -287,6 +289,8 @@ def letters(q, picked):
 def to_answer(q, picked):
     if picked is None:
         return None
+    if continuous(q):
+        return reported(q, picked[0]) if picked else None
     if q["multi"]:
         return [q["options"][j] for j in picked]
     return q["options"][picked[0]] if picked else None
@@ -296,6 +300,11 @@ def parse_letters(q, text):
     text = text.strip()
     if text in ("-", ""):
         return []                                    # a confirmed blank
+    if continuous(q):
+        value = number(text)
+        if not number(q["labels"][0]) <= value <= number(q["labels"][-1]):
+            raise ValueError("answer outside the ruler")
+        return [float(value)]
     if q["type"] == "numerical":
         return [q["labels"].index(label(number(text)))]
     labels = [l.upper() for l in q["labels"]]
@@ -308,10 +317,10 @@ def parse_letters(q, text):
     return sorted(set(picked))
 
 
-def key_indexes(q, value):
-    """Answer-key entry -> sorted option indexes."""
+def grading_key(q, value):
+    """Return accepted indexes, or a (target, tolerance) pair for continuous rulers."""
     if q["type"] == "numerical":
-        return accepted_ticks(q, value)
+        return ruler_key(q, value)
     values = value if isinstance(value, list) else [value]
     idx = []
     for v in values:
@@ -323,6 +332,13 @@ def key_indexes(q, value):
         else:
             raise BubbleError("VALIDATION_ERROR", f"answer key for {q['name']}: {v!r} is not one of its options", exit_code=5)
     return sorted(set(idx))
+
+
+def display_key(q, key):
+    if continuous(q) and key:
+        target, tolerance = key
+        return label(target) + (f" +/- {label(tolerance)}" if tolerance else "")
+    return letters(q, key)
 
 
 def save_crop(page, q, path):
@@ -342,8 +358,12 @@ def save_overlay(page, layout, questions, decisions, path):
     for q in questions:
         picked, issue, seen = decisions[q["name"]]
         for j in seen:
-            x, y = q["bubbles"][j]
-            ok = picked is not None and j in picked and issue is None
+            if "ruler_mode" in q:
+                x, y = (np.interp(j, q["options"], coords) for coords in zip(*q["bubbles"]))
+                ok = issue is None
+            else:
+                x, y = q["bubbles"][j]
+                ok = picked is not None and j in picked and issue is None
             cv2.circle(img, (int(x * PX), int(y * PX)), r, (0, 160, 0) if ok else (0, 110, 255), 3)
         if issue:
             x, y = q["bubbles"][-1]
@@ -363,7 +383,7 @@ def write_csv(path, header, rows):
 def write_form_keys(layout, key, path):
     """Instructor-only crosswalk from printed labels to the survey's answer key."""
     pool = {q["name"]: q for q in layout["questions"]}
-    indexes = {n: key_indexes(pool[n], value) for n, value in key.items() if n in pool}
+    indexes = {n: grading_key(pool[n], value) for n, value in key.items() if n in pool}
 
     def rows():
         for student in layout["students"]:
@@ -371,11 +391,16 @@ def write_form_keys(layout, key, path):
             for q in printed_questions(layout, sid):
                 name = q["name"]
                 original = pool[name]
-                pairs = list(zip(q["labels"], q["option_order"]))
-                mapping = " ".join(f"{label}={original['labels'][i]}" for label, i in pairs)
-                printed_key = letters(q, [j for j, (_, i) in enumerate(pairs) if i in indexes.get(name, ())])
+                original_key = display_key(original, indexes.get(name, []))
+                if continuous(q):
+                    mapping = f"continuous {q['labels'][0]} to {q['labels'][-1]}"
+                    printed_key = original_key
+                else:
+                    pairs = list(zip(q["labels"], q["option_order"]))
+                    mapping = " ".join(f"{label}={original['labels'][i]}" for label, i in pairs)
+                    printed_key = letters(q, [j for j, (_, i) in enumerate(pairs) if i in indexes.get(name, ())])
                 yield [layout["survey_id"], sid, student["name"], q["page"], q["number"], name,
-                       original["number"], mapping, printed_key, letters(original, indexes.get(name, []))]
+                       original["number"], mapping, printed_key, original_key]
 
     path.parent.mkdir(parents=True, exist_ok=True)
     write_csv(path, ["form_id", "student_id", "name", "page", "printed_question", "question_name",
@@ -400,6 +425,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
             f.unlink()
 
     picked = {sid: {} for sid in roster}
+    measurements = {sid: {} for sid in roster}
     issues = {sid: {} for sid in roster}
     pages_seen = {sid: [] for sid in roster}
     problems, n_inputs = [], 0
@@ -447,7 +473,9 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
         for q in qs:
             if q["type"] == "numerical":
                 decisions[q["name"]] = read_x(info["dark"], q, PX)
-            idx, issue, _ = decisions[q["name"]]
+            idx, issue, seen = decisions[q["name"]]
+            if "ruler_mode" in q:
+                measurements[sid][q["name"]] = seen[0] if seen else None
             picked[sid][q["name"]] = idx
             if issue:
                 crop = f"review/{safe(sid)}_q{q['number']}.png"
@@ -457,7 +485,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
             save_overlay(page, layout, qs, decisions, out / "overlays" / f"{safe(sid)}_p{page_no}.jpg")
 
     return {"form_id": layout["survey_id"], "inputs": n_inputs, "picked": picked, "issues": issues,
-            "pages_seen": pages_seen, "problems": problems}
+            "pages_seen": pages_seen, "problems": problems, "measurements": measurements}
 
 
 # ---------------------------------------------------------------- report: raw + key + corrections -> files
@@ -486,7 +514,7 @@ def report(layout, raw, out, key=None, corrections=None):
     warnings = []
     key_idx = None
     if key:
-        key_idx = {n: key_indexes(by_name[n], v) for n, v in key.items() if n in by_name}
+        key_idx = {n: grading_key(by_name[n], v) for n, v in key.items() if n in by_name}
         unknown = [n for n in key if n not in by_name]
         if unknown:
             warnings.append(f"answer key has entries for questions not on the sheet: {', '.join(unknown)}")
@@ -495,6 +523,9 @@ def report(layout, raw, out, key=None, corrections=None):
             warnings.append(f"{len(unkeyed)} question(s) have no key and are not graded: {', '.join(unkeyed[:10])}")
 
     def correct(q, idx):
+        if continuous(q):
+            target, tolerance = key_idx[q["name"]]
+            return bool(idx) and abs(number(to_answer(q, idx)) - target) <= tolerance
         if q["type"] == "numerical":
             return bool(idx) and idx[0] in key_idx[q["name"]]
         return idx is not None and sorted(idx) == key_idx[q["name"]]
@@ -516,6 +547,8 @@ def report(layout, raw, out, key=None, corrections=None):
                "answer": {n: to_answer(by_name[n], original[sid].get(n)) for n in printed[sid]},
                "needs_review": {n: v[0] for n, v in issues[sid].items()},
                "corrected": corrected.get(sid, [])}
+        if raw.get("measurements", {}).get(sid):
+            rec["raw_measurements"] = raw["measurements"][sid]
         if "forms" in layout:
             rec["printed_order"] = list(printed[sid])
         if key_idx:
@@ -537,7 +570,8 @@ def report(layout, raw, out, key=None, corrections=None):
             q = printed[sid][name]
             review.append({"student_id": sid, "name": roster[sid], "question": q["number"], "question_name": name,
                            "issue": issue, "detected": letters(q, picked[sid][name]),
-                           "valid_answers": q["labels"], "choose": "one tick" if q["type"] == "numerical"
+                           "valid_answers": {"min": q["options"][0], "max": q["options"][-1]} if continuous(q) else q["labels"],
+                           "choose": "any value in range" if continuous(q) else "one tick" if q["type"] == "numerical"
                            else "any number" if q["multi"] else "one",
                            "image": str(out / crop)})
     review.sort(key=lambda r: (r["name"], r["question"]))
@@ -565,9 +599,10 @@ def report(layout, raw, out, key=None, corrections=None):
             if q["name"] not in key_idx:
                 continue
             got = [original[sid][q["name"]] for sid in roster if q["name"] in original[sid]]
-            counts = [sum(1 for g in got if g is not None and j in g) for j in range(len(q["labels"]))]
+            counts = [] if continuous(q) else [
+                sum(1 for g in got if g is not None and j in g) for j in range(len(q["labels"]))]
             right = sum(1 for g in got if correct(q, g))
-            items.append([q["number"], q["name"], letters(q, key_idx[q["name"]]),
+            items.append([q["number"], q["name"], display_key(q, key_idx[q["name"]]),
                           len(got), round(100 * right / len(got), 1) if got else "",
                           "  ".join(f"{l}:{c}" for l, c in zip(q["labels"], counts))])
         write_csv(out / "items.csv", ["question", "question_name", "key", "responses", "percent_correct",

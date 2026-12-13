@@ -81,9 +81,9 @@ Tell the instructor:
 
 ### Numerical rulers
 
-Use EDSL `QuestionNumerical` with finite `min_value` and `max_value`. The layout automatically uses inline placement. Check `ruler_steps` in the receipt. Use the exported JSON field `ruler_step` to specify 1 to 25 equal intervals. Keep tick values in ascending order. Tell students to mark one X centered on a tick and scan every page in grayscale.
+Use EDSL `QuestionNumerical` with finite `min_value` and `max_value`. New rulers accept an X anywhere by default. Pass a separate JSON file with `--rulers FILE` to `setup` or `import-survey` for options by question name. For example, `{"percent": {"ruler_ticks": false, "ruler_decimals": 1}, "year": {"ruler_mode": "snap", "ruler_step": 1}}` gives an endpoint-only percentage line and a year ruler that snaps to ticks. Check the PDF before printing. Scan every page in grayscale.
 
-Use a numeric exact key or an instructor-approved inclusive tolerance such as `{"year": {"value": 1775, "tolerance": 1}}`. Confirm ambiguous X marks with the instructor. Pass the printed number to `correct --answer`, or `-` for a blank. Use `bubblesheet demo --numerical --project NEW_FOLDER` for practice.
+For continuous measurement, discuss rounding and inclusive tolerance with the instructor before grading. Rounding precedes grading. Keep `raw_measurements` in `results/results.json` for comparison. Confirm ambiguous marks with the instructor. Use the confirmed number for `correct --answer`, a tick value for snapped questions, or `-` for a blank. Use `bubblesheet demo --numerical --project NEW_FOLDER` for practice.
 
 ### Personalized versions
 

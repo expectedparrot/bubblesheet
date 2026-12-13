@@ -8,6 +8,7 @@ import numpy as np
 import pymupdf
 
 from .forms import printed_questions
+from .rulers import continuous
 
 
 def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
@@ -99,9 +100,22 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
                         kind, marks = "blank", []
                     elif roll < .06:
                         kind, marks = "double", sorted(rng.sample(range(n), 2))
-                    for j in marks:
-                        x, y = q["bubbles"][j]
-                        cx, cy = round(x * S + rng.uniform(-4, 4)), round(y * S + rng.uniform(-3, 3))
+                    if continuous(q) and kind == "clean":
+                        # Place the crossing anywhere on the line. Record its physical
+                        # center after rasterization, before camera distortion.
+                        left, y = q["bubbles"][0]
+                        right = q["bubbles"][-1][0]
+                        cx = round(rng.uniform(left, right) * S)
+                        fraction = (cx / S - left) / (right - left)
+                        lo, hi = q["options"][0], q["options"][-1]
+                        marks = [lo + fraction * (hi - lo)]
+                        centers = [(cx, round(y * S + rng.uniform(-3, 3)))]
+                    else:
+                        centers = []
+                        for j in marks:
+                            x, y = q["bubbles"][j]
+                            centers.append((round(x * S + rng.uniform(-4, 4)), round(y * S + rng.uniform(-3, 3))))
+                    for cx, cy in centers:
                         for direction in (-1, 1):
                             dx, dy = rng.randint(14, 21), direction * rng.randint(14, 21)
                             cv2.line(img, (cx - dx, cy - dy), (cx + dx, cy + dy), dark, 3, cv2.LINE_AA)

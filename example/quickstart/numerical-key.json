@@ -2,7 +2,10 @@
  "revolution": 1775,
  "square": 9,
  "fraction": "1/4",
- "decimal": 0.75,
+ "decimal": {
+  "value": 37.5,
+  "tolerance": 1
+ },
  "estimate": {
   "value": 7,
   "tolerance": 1

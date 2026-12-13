@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .envelope import BubbleError
 from .forms import assign, printed_questions
-from .rulers import ticks
+from .rulers import continuous, settings as ruler_settings, ticks
 
 import cv2
 import qrcode
@@ -53,15 +53,26 @@ def die(msg):
 
 
 # ---------------------------------------------------------------- inputs
-def load_questions(data):
+def load_questions(data, legacy_rulers=False):
     raw = data["questions"] if isinstance(data, dict) else data
+    overrides = data.get("bubblesheet_rulers", {}) if isinstance(data, dict) else {}
+    if not isinstance(overrides, dict):
+        die("ruler settings must map question names to settings")
+    unknown = set(overrides) - {q["question_name"] for q in raw if q.get("question_type") == "numerical"}
+    if unknown:
+        die("ruler settings refer to unknown or non-numerical questions: " + ", ".join(sorted(unknown)))
     questions, skipped = [], []
     for q in raw:
         if q.get("question_type") == "numerical":
+            config = overrides.get(q["question_name"], {})
+            if not isinstance(config, dict) or set(config) - {"ruler_mode", "ruler_step", "ruler_decimals", "ruler_ticks"}:
+                die(f"invalid ruler settings for {q['question_name']}")
+            q = dict(q, **config)
             values, labels, step = ticks(q)
+            settings = {} if legacy_rulers else ruler_settings(q)
             questions.append(dict(number=len(questions) + 1, name=q["question_name"],
                                   text=q.get("question_text", ""), type="numerical", multi=False,
-                                  options=values, labels=labels, ruler_step=step))
+                                  options=values, labels=labels, ruler_step=step, **settings))
             continue
         opts = q.get("question_options")
         if not isinstance(opts, list) or len(opts) < 2:
@@ -362,14 +373,18 @@ def draw_ruler(p, q):
     points = q["bubbles"]
     left, y = points[0]
     right = points[-1][0]
-    p.text(left, y - 9, f"Center one X on a tick. The tick spacing is {q['ruler_step']}.",
-           size=9, gray=.2)
+    instruction = "Center one X anywhere on the line." if continuous(q) else "Center one X on a tick."
+    if q.get("ruler_ticks", True):
+        instruction += f" The tick spacing is {q['ruler_step']}."
+    p.text(left, y - 9, instruction, size=9, gray=.2)
     p.c.setStrokeGray(.68)
     p.c.setLineWidth(.85)
     p.c.line(p.X(left), p.Y(y), p.X(right), p.Y(y))
     intervals = len(points) - 1
     stride = next(s for s in (1, 5, 2, 3, 4, 6, intervals) if intervals % s == 0 and intervals // s <= 10)
     for i, ((x, y), label) in enumerate(zip(points, q["labels"])):
+        if not q.get("ruler_ticks", True) and i not in (0, intervals):
+            continue
         major = i % stride == 0
         p.c.line(p.X(x), p.Y(y - (1.8 if major else 1)), p.X(x), p.Y(y + (1.8 if major else 1)))
         if major:
@@ -506,8 +521,8 @@ def draw_handout(path, layout, pagesize):
             hint = "  (choose all that apply)" if q["multi"] else ""
             line(f"{q['number']}.  {q['text']}{hint}", FONT_B, 10.5)
             if q["type"] == "numerical":
-                line(f"Mark an X on the answer sheet from {q['labels'][0]} to {q['labels'][-1]} "
-                     f"in steps of {q['ruler_step']}.", FONT, 10.5, indent=7 * mm)
+                where = "anywhere on the line" if continuous(q) else "on a tick"
+                line(f"Mark one X {where} from {q['labels'][0]} to {q['labels'][-1]}.", FONT, 10.5, indent=7 * mm)
                 continue
             for label, opt in zip(q["labels"], q["options"]):
                 line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
@@ -517,9 +532,9 @@ def draw_handout(path, layout, pagesize):
 
 # ---------------------------------------------------------------- build
 def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None,
-          inline_bubbles=None):
+          inline_bubbles=None, legacy_rulers=False):
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
-    questions, skipped, _ = load_questions(survey)
+    questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
     if rulers and inline_bubbles is False:
         die("numerical rulers require the inline layout. Use --inline-bubbles or omit the grid flag.")
@@ -551,7 +566,8 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
 
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    layout.update(version=4 if inline_bubbles else 3 if randomization else 2, survey_id=survey_id, title=title, paper=paper,
+    version = 5 if rulers and not legacy_rulers else 4 if inline_bubbles else 3 if randomization else 2
+    layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
     write_sheets(layout, out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -561,6 +577,7 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         files["handout"] = str(out / "questions.pdf")
     return {"form_id": survey_id, "students": len(students), "questions": len(layout.get("slots", questions)),
             "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
+            "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
             "pages_per_student": layout["n_pages"], "sheets_to_print": len(students) * layout["n_pages"],
             "skipped_questions": skipped, "files": files}

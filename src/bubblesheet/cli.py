@@ -22,6 +22,7 @@ from . import __version__
 from .forms import printed_questions, settings
 from .envelope import (BubbleError, EXIT_NOT_FOUND, EXIT_USAGE, EXIT_VALIDATION, emit_error, emit_ok)
 from .project import Project
+from .rulers import continuous
 
 COMMANDS = [
     ("guide", "Get the guided practice exam, or use --exam for the instructor workflow."),
@@ -99,7 +100,8 @@ def cmd_demo(a, pr):
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
         if a.numerical:
-            args = ["setup", "--title", "Numbers on a line", "--inline-bubbles", "--no-handout"]
+            config = stack.enter_context(resources.as_file(inputs.joinpath("numerical-rulers.json")))
+            args = ["setup", "--title", "Numbers on a line", "--inline-bubbles", "--no-handout", "--rulers", str(config)]
         else:
             args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
                     "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
@@ -124,6 +126,10 @@ def cmd_import_survey(a, pr):
         data = _read_json(a.survey, "survey")
     else:
         raise BubbleError("USAGE_ERROR", "give --survey FILE or --coop UUID", exit_code=EXIT_USAGE)
+    if a.rulers:
+        if isinstance(data, list):
+            data = {"questions": data}
+        data["bubblesheet_rulers"] = _read_json(a.rulers, "ruler settings")
     questions, skipped, raw = sheets.load_questions(data)
     if skipped:
         warnings.append(f"{len(skipped)} question(s) have no answer options and will not be on the sheet: "
@@ -175,13 +181,22 @@ def _form_keys(pr, layout, key):
     return write_form_keys(layout, key, pr.path("grading", f"forms-{layout['survey_id']}.csv"))
 
 
+def _legacy_rulers(pr):
+    """Keep old grading IDs and discrete answers for pre-continuous reprints."""
+    layout = pr.load("sheets", "layout.json")
+    return bool(layout and layout.get("version") == 4 and
+                any(q["type"] == "numerical" for q in layout["questions"]) and
+                pr.path("survey.json").stat().st_mtime <= pr.path("sheets", "layout.json").stat().st_mtime)
+
+
 def cmd_import_key(a, pr):
     from . import reader, sheets
     key = _read_json(a.key, "answer key")
     if not isinstance(key, dict):
         raise BubbleError("VALIDATION_ERROR", "the answer key must be a JSON object {question_name: answer}",
                           exit_code=EXIT_VALIDATION)
-    questions, _, _ = sheets.load_questions(pr.load("survey.json", required="Run: bubblesheet import-survey first"))
+    survey = pr.load("survey.json", required="Run: bubblesheet import-survey first")
+    questions, _, _ = sheets.load_questions(survey, _legacy_rulers(pr))
     by_name = {q["name"]: q for q in questions}
     warnings = []
     unknown = [n for n in key if n not in by_name]
@@ -189,7 +204,10 @@ def cmd_import_key(a, pr):
         warnings.append("key entries for questions that are not on the sheet (ignored): " + ", ".join(unknown))
     for n, v in key.items():
         if n in by_name:
-            idx = reader.key_indexes(by_name[n], v)
+            idx = reader.grading_key(by_name[n], v)
+            if continuous(by_name[n]) and by_name[n]["ruler_decimals"] is None and not idx[1]:
+                warnings.append(f"{n} requires an exact match on an unrounded scan. "
+                                "Consider a grading tolerance or ruler_decimals for measurement error.")
             if by_name[n]["type"] != "numerical" and not by_name[n]["multi"] and len(idx) != 1:
                 raise BubbleError("VALIDATION_ERROR", f"key for {n} has {len(idx)} answers but it is a choose-one question",
                                   exit_code=EXIT_VALIDATION)
@@ -273,7 +291,7 @@ def cmd_build_sheets(a, pr):
     paper = a.paper or pr.meta.get("paper") or "letter"
     data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
                         handout=not a.no_handout, include_questions=include, randomization=design,
-                        inline_bubbles=inline if a.placement or was_inline else None)
+                        inline_bubbles=inline if a.placement or was_inline else None, legacy_rulers=_legacy_rulers(pr))
     pr.update_meta(paper=paper)
     warnings = []
     if design:
@@ -291,7 +309,7 @@ def cmd_build_sheets(a, pr):
         warnings.append("results/ holds a reading made with the previous sheets")
     data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
     if data["ruler_steps"]:
-        data["print_instructions"] += " Mark one X on a tick for each ruler. Scan every page."
+        data["print_instructions"] += " Mark one X on each ruler as directed. Scan every page."
     elif inline:
         data["print_instructions"] += " Fill the bubbles beside the choices. Scan every page."
     elif design and not a.no_handout:
@@ -447,8 +465,9 @@ def cmd_correct(a, pr):
     try:
         idx = reader.parse_letters(q, a.answer)
     except ValueError as e:
+        valid = f"{q['labels'][0]} to {q['labels'][-1]}" if continuous(q) else ", ".join(q["labels"])
         hint = ", A+C style for several" if q["multi"] else ""
-        raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {', '.join(q['labels'])}{hint}, - for blank",
+        raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {valid}{hint}, - for blank",
                           exit_code=EXIT_VALIDATION)
     if not q["multi"] and idx is not None and len(idx) > 1:
         raise BubbleError("VALIDATION_ERROR", f"question {q['number']} is choose-one", exit_code=EXIT_VALIDATION)
@@ -474,7 +493,7 @@ def cmd_setup(a, pr):
         steps[name] = data
         warnings.extend(w)
 
-    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title)
+    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title, rulers=a.rulers)
     run("import-roster", cmd_import_roster, roster=a.roster)
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
@@ -501,6 +520,7 @@ def cmd_simulate(a, pr):
     flagged = {(r["student_id"], r["question_name"]) for r in review}
     by_name = {q["name"]: q for q in layout["questions"]}
     n = right = silent = amb = 0
+    ruler_errors = []
     for sid, answers in truth["answers"].items():
         for name, t in answers.items():
             idx = raw["picked"].get(sid, {}).get(name, "unread")
@@ -508,6 +528,11 @@ def cmd_simulate(a, pr):
                 continue
             ok = idx == t["marks"] or (idx is None and not t["marks"] and not by_name[name]["multi"])
             must_flag = t["kind"] in ("blank", "double", "unclear")
+            q = by_name[name]
+            if continuous(q) and not must_flag and idx:
+                error = abs(idx[0] - t["marks"][0]) * 160 / (q["options"][-1] - q["options"][0])
+                ruler_errors.append(error)
+                ok = error <= 1.0
             if must_flag:
                 amb += 1
             else:
@@ -517,10 +542,12 @@ def cmd_simulate(a, pr):
                 silent += 1
     return {"simulated": made["kind"], "inputs": made["count"], "clearly_marked_answers": n, "of_those_read_correctly": right,
             "deliberately_ambiguous_answers": amb, "sent_to_review": len(review), "silent_errors": silent,
+            "continuous_measurements": len(ruler_errors),
+            "max_position_error_mm": round(max(ruler_errors), 3) if ruler_errors else None,
             "refused_inputs": [p["problem"] for p in summary["unusable_inputs"]],
             "deliberately_bad_inputs": [b["defect"] for b in made["deliberately_bad"]],
             "note": "silent_errors must be 0: a wrong or ambiguous answer that was not sent to review. "
-                    "Simulated images only; this does not replace a trial with real photos.",
+                    "Continuous readings are checked within 1 mm of the simulated X. Try real photos before use.",
             "files": str(sim)}, []
 
 
@@ -565,6 +592,7 @@ def build_parser():
     add("status", cmd_status)
     sp = add("setup", cmd_setup)
     question_options(sp)
+    sp.add_argument("--rulers", help="JSON file mapping numerical question names to ruler settings.")
     sp.add_argument("--survey")
     sp.add_argument("--coop", help="Expected Parrot survey UUID or URL instead of --survey")
     sp.add_argument("--roster", required=True)
@@ -574,6 +602,7 @@ def build_parser():
     sp.add_argument("--no-upload-survey", action="store_true", help="sheets will be scanned; skip the upload survey")
     sp.add_argument("--deploy", action="store_true", help="also publish the upload survey (network, API key)")
     sp = add("import-survey", cmd_import_survey)
+    sp.add_argument("--rulers", help="JSON file mapping numerical question names to ruler settings.")
     sp.add_argument("--survey")
     sp.add_argument("--coop")
     sp.add_argument("--title")
@@ -601,7 +630,7 @@ def build_parser():
     sp = add("correct", cmd_correct)
     sp.add_argument("--student", required=True)
     sp.add_argument("--question", required=True, help="question number or question_name")
-    sp.add_argument("--answer", required=True, help="B, A+C, a printed ruler value, or - for blank")
+    sp.add_argument("--answer", required=True, help="B, A+C, a ruler value, or - for blank")
     sp = add("simulate", cmd_simulate)
     sp.add_argument("--phone", action="store_true")
     sp.add_argument("--skip", type=int, default=1)

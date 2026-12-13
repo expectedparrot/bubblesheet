@@ -16,7 +16,7 @@ bubblesheet demo --project exams/first-run
 
 If the instructor wants to mark answers beside each choice, add `--inline-bubbles` to the demo command. Otherwise the standard demo uses an answer grid above the questions.
 
-For a numerical demo, add `--numerical` instead. Expect three students with the same five questions. Show the 1770–1790 ruler, the decimal ruler and the inline multiple-choice item. Explain that students mark one X on a tick. Compare the exact year key with the estimate's tolerance in `key.json`. Skip the checks about sampling, versions and the form key below. Pause before simulation and resume at step 3. For ruler corrections use the confirmed tick value or `-` for blank.
+For a numerical demo, add `--numerical` instead. Expect three students with the same five questions. Show how the year ruler snaps to ticks and the 0–100 percentage line accepts an X anywhere. Compare the exact year key with the percentage tolerance in `key.json`. Skip the checks about sampling, versions and the form key below. Pause before simulation and resume at step 3. Show the original measurement and reported answer in `results/results.json`. Confirm a ruler value with the instructor before correcting it.
 
 Check the receipt for three students, a pool of ten, five questions per student, and one page each. Confirm that `data.steps.build-upload-survey` lists three respondents. Explain that EDSL prepared an upload form locally and nothing has been published.
 

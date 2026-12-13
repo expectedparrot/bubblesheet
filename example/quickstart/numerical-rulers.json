@@ -1,0 +1,6 @@
+{
+ "revolution": {"ruler_mode": "snap"},
+ "square": {"ruler_decimals": 0},
+ "decimal": {"ruler_ticks": false, "ruler_decimals": 1},
+ "estimate": {"ruler_decimals": 0}
+}

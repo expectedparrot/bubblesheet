@@ -118,11 +118,27 @@ year = QuestionNumerical(
 
 Both bounds are required. BubbleSheet automatically selects inline placement for surveys with rulers. Leave off the grid flags. Sampling and question shuffling work normally. Shuffling choices keeps the ruler in ascending order.
 
-The 160 mm line includes both endpoints. Whole-number bounds spanning 2 through 25 units default to one tick per unit. Other ranges use 20 equal intervals, so 0 to 1 has ticks every 0.05. To override this, add `"ruler_step": 0.25` to the question in the exported JSON. This BubbleSheet setting must divide the range into 1 to 25 equal intervals. Inspect `ruler_steps` in the setup receipt and preview the PDF before printing.
+**Continuous measurement is the default.** Students center a dark X anywhere along the 160 mm line. The reader interpolates the crossing position between the bounds. A line from 0 to 100 with a mark 60 mm from the left gives approximately 37.5. Use grayscale scans or clear phone photos. Test real marks before choosing precision for an exam.
 
-Students should center a single dark X on a tick. Use grayscale scans or clear phone photos that show the pale line. The reader records a tick value and flags blanks, multiple marks, and uncertain positions for review. Confirm a value with `correct --student D01 --question 1 --answer 1775` or record a blank with `--answer -`. The reader cannot recover arbitrary precision between ticks.
+For per-question settings, supply `--rulers rulers.json` to `setup` or `import-survey`. The file maps question names to settings, as in the [demo configuration](../example/quickstart/numerical-rulers.json).
 
-An exact key such as `{"revolution": 1775}` accepts one tick. A key of `{"revolution": {"value": 1775, "tolerance": 1}}` accepts 1774, 1775 and 1776. Tolerance is inclusive and uses the ruler's units. It affects grading only. To revise it, import the updated key and run `grade`. Changing tick spacing requires new sheets.
+```json
+{
+  "percentage": {"ruler_ticks": false, "ruler_decimals": 1},
+  "revolution": {"ruler_mode": "snap", "ruler_step": 1}
+}
+```
+
+| Setting | Effect |
+|---|---|
+| `ruler_mode` | `"continuous"` measures any position. `"snap"` selects the nearest tick and flags near-ties for review. |
+| `ruler_ticks` | Set to `false` for endpoints only. Snapping requires visible ticks. |
+| `ruler_step` | Tick spacing must divide the range into 1 to 25 equal intervals. Whole-number bounds spanning 2 to 25 units default to unit spacing. Other ranges default to 20 intervals. |
+| `ruler_decimals` | Optionally round continuous answers to 0–12 decimal places before grading. Halfway values round away from zero. Results stay within the bounds. Extra digits do not increase scan accuracy. |
+
+The reader saves unrounded positions in `results/results.json` under `raw_measurements`, including when a correction changes the final answer. The `answer` field and `results/responses.csv` show the reported value. Blanks, multiple marks and uncertain Xs go to review. Confirm a measured value with `correct --student D01 --question 4 --answer 37.5`, or use `--answer -` for a blank. On a snapped question, confirm a tick value.
+
+The answer key controls grading separately. With one decimal place, a reading of 38.46 reports 38.5. A key of `{"percentage": {"value": 37.5, "tolerance": 1}}` accepts that answer because the bounds are inclusive. A bare number requires equality. Use rounding or tolerance for continuous answers to accommodate measurement error. To revise tolerance, import the updated key and run `grade`. Keep the original layout for prior sheets. Older tick-only layouts retain their original interpretation.
 
 ## Give students different versions
 

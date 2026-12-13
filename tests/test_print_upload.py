@@ -177,7 +177,7 @@ class PrintUploadTest(unittest.TestCase):
     def test_numerical_rulers(self):
         pr = self.project
         q = dict(question_name="year", question_text="Mark a year.", question_type="numerical",
-                 min_value=1770, max_value=1790)
+                 min_value=1770, max_value=1790, ruler_mode="snap")
         pr.save({"questions": [q]}, "survey.json")
         pr.save({"year": 1775}, "key.json")
         self.command("build-sheets", "--no-questions", code=5)
@@ -218,7 +218,7 @@ class PrintUploadTest(unittest.TestCase):
     def test_numerical_ranges_and_keys(self):
         pr = self.project
         q = dict(question_name="decimal", question_text="Mark a value.", question_type="numerical",
-                 min_value=-1, max_value=1, ruler_step=.1)
+                 min_value=-1, max_value=1, ruler_step=.1, ruler_mode="snap")
         for change in ({"max_value": None}, {"min_value": 1}, {"ruler_step": .01}, {"ruler_step": .3}):
             pr.save({"questions": [dict(q, **change)]}, "survey.json")
             self.command("build-sheets", code=5)
@@ -233,6 +233,62 @@ class PrintUploadTest(unittest.TestCase):
         self.command("read", str(pr.path("sheets", "sheets.pdf")))
         self.command("correct", "--student", "01", "--question", "1", "--answer", "-0.4")
         self.assertEqual(self.command("grade")["score_summary"]["max_percent"], 100)
+
+    def test_continuous_rulers(self):
+        pr = self.project
+        question = dict(question_type="numerical", min_value=0, max_value=100)
+        questions = [dict(question, question_name="plain", question_text="Without ticks", ruler_ticks=False),
+                     dict(question, question_name="rounded", question_text="Round", ruler_decimals=0),
+                     dict(question, question_name="snap", question_text="Snap", ruler_mode="snap")]
+        config = {q["question_name"]: {key: q.pop(key) for key in list(q) if key.startswith("ruler_")}
+                  for q in questions}
+        survey = pr.save({"questions": questions}, "input.json")
+        rulers = pr.save(config, "rulers.json")
+        self.command("import-survey", "--survey", survey, "--rulers", rulers)
+        pr.save({"plain": {"value": 37.5, "tolerance": .25}, "rounded": 38, "snap": 40}, "key.json")
+        receipt = self.command("build-sheets", "--shuffle-options", "--seed", "3")
+        self.assertEqual(receipt["ruler_modes"], {"plain": "continuous", "rounded": "continuous", "snap": "snap"})
+        scan = pr.path("positions.pdf")
+        with pymupdf.open(receipt["files"]["sheets"]) as doc:
+            for page in doc:
+                bars = [d["rect"] for d in page.get_drawings() if 450 < d["rect"].width < 455]
+                self.assertEqual(len(bars), 3)
+                self.assertEqual(len(page.search_for("anywhere on the line")), 2)
+                for bar, value in zip(bars, (37.5, 37.8, 38.5)):
+                    if page.number == 1:
+                        continue
+                    x = bar.x0 + bar.width * value / 100
+                    for slope in [1, -1]:
+                        page.draw_line((x-5, bar.y0-6*slope), (x+5, bar.y0+6*slope), width=1.3)
+            doc.save(scan)
+        result = self.command("read", str(scan), "--overlays")
+        self.assertEqual(result["answers_needing_review"], 3)
+        first = pr.load("results", "results.json")[0]
+        self.assertEqual(first["score"], 3)
+        self.assertAlmostEqual(first["answer"]["plain"], 37.5, delta=.25)
+        self.assertEqual(first["answer"]["rounded"], 38)
+        self.assertEqual(first["answer"]["snap"], 40)
+        self.assertAlmostEqual(first["raw_measurements"]["rounded"], 37.8, delta=.15)
+        self.assertAlmostEqual(first["raw_measurements"]["snap"], 38.5, delta=.15)
+        self.assertEqual(self.command("review")["items"][0]["valid_answers"], {"min": 0, "max": 100})
+        self.command("correct", "--student", "01", "--question", "plain", "--answer", "100.1", code=5)
+        self.command("correct", "--student", "01", "--question", "plain", "--answer", "37.75")
+        self.command("correct", "--student", "02", "--question", "rounded", "--answer", "37.5")
+        updated, other = pr.load("results", "results.json")
+        self.assertEqual(updated["score"], 3)
+        self.assertEqual(updated["answer"]["plain"], 37.75)
+        self.assertEqual(updated["raw_measurements"], first["raw_measurements"])
+        self.assertEqual(other["answer"]["rounded"], 38)
+        pr.save({"plain": 37.5}, "changed.json")
+        self.command("import-key", "--key", str(pr.path("changed.json")))
+        self.assertEqual(self.command("grade")["score_summary"]["max_percent"], 0)
+
+    def test_ruler_settings(self):
+        q = dict(question_type="numerical", min_value=0, max_value=10, question_name="q1")
+        for change in ({"ruler_mode": "invalid"}, {"ruler_decimals": -1}, {"ruler_ticks": "false"},
+                       {"ruler_mode": "snap", "ruler_ticks": False}, {"ruler_mode": "snap", "ruler_decimals": 0}):
+            self.project.save({"questions": [dict(q, **change)]}, "survey.json")
+            self.command("build-sheets", code=5)
 
     def test_multiple_uploads(self):
         class File:

@@ -82,6 +82,6 @@ def printed_questions(layout, sid):
 
 def original_indexes(q, marked):
     """Convert printed marks to original survey indexes, preserving uncertain answers."""
-    if marked is None or "option_order" not in q:
+    if marked is None or "option_order" not in q or q["type"] == "numerical":
         return marked
     return sorted(q["option_order"][i] for i in marked)

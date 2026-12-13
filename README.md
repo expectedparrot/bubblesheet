@@ -43,7 +43,8 @@ Use only fictional data. Don't publish anything or ask for an API key.
 | What you want | Try saying this to your agent |
 |---|---|
 | Bubbles next to each choice | “Use inline bubbles so students mark their answers right beside the choices. Show me the PDF before I print.” |
-| Numerical answers | “Ask when the American Revolution began. Print a ruler from 1770 to 1790 with a tick for each year. Give credit for 1775.” |
+| Continuous answers | “Give students a line from 0 to 100 labeled only at the ends. Record the X position and report one decimal place.” |
+| Whole years | “Print a ruler from 1770 to 1790. Snap to the nearest year and give credit for 1775.” |
 | A short quiz with a grid | “Put the answer grid at the top and the five questions below it.” |
 | A long exam | “Make a separate question booklet and answer sheet for each student. Use A4.” |
 | An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
@@ -57,9 +58,9 @@ The reader handles fixed choices, including true/false and select-all questions,
 
 ### Mark a number with an X
 
-[See the numerical quiz PDF](example/quickstart/numerical.pdf) or ask your agent to run `bubblesheet demo --numerical --project exams/numbers`. Students center one X on a tick. BubbleSheet reports the tick value and flags unclear marks for review. You can require an exact answer or allow a tolerance, such as one year either side of 1775.
+[See the numerical quiz PDF](example/quickstart/numerical.pdf) or ask your agent to run `bubblesheet demo --numerical --project exams/numbers`. By default students can mark an X **anywhere on the line**. On a 0–100 scale, an X three eighths of the way across gives about 37.5. You can hide intermediate ticks, round the result, or snap to the nearest tick for whole years. BubbleSheet saves the original measurement and flags unclear marks for review.
 
-Use EDSL's `QuestionNumerical` with lower and upper bounds. You can mix rulers and bubbles on the same page. Check the [tick spacing and grading settings](docs/cli.md#numerical-rulers) before printing.
+Use EDSL's `QuestionNumerical` with lower and upper bounds. You can mix rulers and bubbles on the same page. Allow for printing and scanning error when setting [rounding and grading tolerance](docs/cli.md#numerical-rulers).
 
 ### One answer key for every version
 

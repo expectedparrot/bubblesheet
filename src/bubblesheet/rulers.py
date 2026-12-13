@@ -1,5 +1,5 @@
 """Bounded EDSL numerical questions, represented by ordered ticks on paper."""
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 import cv2
 import numpy as np
@@ -46,8 +46,37 @@ def ticks(question):
                           f"max_value for a ruler ({e})", exit_code=EXIT_VALIDATION) from e
 
 
-def accepted_ticks(q, key):
-    """Return all ticks within the inclusive tolerance, using decimal arithmetic."""
+def settings(question):
+    """New sheets measure continuously by default. Old saved layouts have no mode."""
+    mode = question.get("ruler_mode", "continuous")
+    show = question.get("ruler_ticks", True)
+    decimals = question.get("ruler_decimals")
+    if mode not in ("continuous", "snap") or not isinstance(show, bool):
+        raise BubbleError("VALIDATION_ERROR", "ruler_mode must be continuous or snap and ruler_ticks must be boolean",
+                          exit_code=EXIT_VALIDATION)
+    if mode == "snap" and (not show or decimals is not None):
+        raise BubbleError("VALIDATION_ERROR", "snap requires visible ticks and no ruler_decimals", exit_code=EXIT_VALIDATION)
+    if decimals is not None and (type(decimals) is not int or not 0 <= decimals <= 12):
+        raise BubbleError("VALIDATION_ERROR", "ruler_decimals must be an integer from 0 to 12", exit_code=EXIT_VALIDATION)
+    return dict(ruler_mode=mode, ruler_ticks=show, ruler_decimals=decimals)
+
+
+def continuous(q):
+    return q.get("ruler_mode") == "continuous"
+
+
+def reported(q, raw):
+    """Round after measuring, retaining the original reading for audit."""
+    value = number(raw)
+    places = q.get("ruler_decimals")
+    if places is not None:
+        value = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+        value = max(number(q["labels"][0]), min(number(q["labels"][-1]), value))
+    return int(value) if value == int(value) else float(value)
+
+
+def ruler_key(q, key):
+    """Continuous keys retain their target and tolerance. Discrete keys list accepted ticks."""
     try:
         if isinstance(key, dict):
             if set(key) != {"value", "tolerance"}:
@@ -58,6 +87,8 @@ def accepted_ticks(q, key):
         ticks = [number(v) for v in q["labels"]]
         if tolerance < 0 or not ticks[0] <= value <= ticks[-1]:
             raise ValueError("expected an in-range value and a nonnegative tolerance")
+        if continuous(q):
+            return value, tolerance
         indexes = [i for i, v in enumerate(ticks) if abs(value - v) <= tolerance]
         if not indexes:
             raise ValueError("no printed tick matches this key")
@@ -95,6 +126,19 @@ def read_x(dark, q, px):
     if not center.any() or np.mean(np.abs(dx[center])) >= np.mean(np.abs(dx[~center])):
         return None, "unclear X", []
     crossing = float(np.median(x[col[center]]))
+    if "ruler_mode" in q:
+        # Interpolate through locally straightened points, including invisible guides.
+        if crossing < xs[0] - px or crossing > xs[-1] + px:
+            return None, "X outside ruler", []
+        value = round(float(np.interp(crossing, xs, q["options"])), 12)
+        if continuous(q):
+            return [value], None, [value]
+        distances = np.abs(xs - crossing)
+        nearest = np.argsort(distances)[:2]
+        if distances[nearest[1]] - distances[nearest[0]] < px:
+            return None, "X between ticks", [value]
+        return [int(nearest[0])], None, [value]
+    # Compatibility with sheets printed before continuous rulers were introduced.
     i = int(np.argmin(abs(xs - crossing)))
     spacing = (xs[-1] - xs[0]) / (len(xs) - 1)
     if abs(xs[i] - crossing) > min(3 * px, .36 * spacing):
