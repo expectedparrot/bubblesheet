@@ -2,6 +2,7 @@ include example/build_example.py example/survey.json example/key.json example/ro
 include skills/bubblesheet/SKILL.md
 include skills/bubblesheet/FIRST_RUN.md
 include START.html docs/cli.md docs/workflow.svg docs/logo.png docs/practice.png
+include example/quickstart/numerical-survey.json example/quickstart/numerical-key.json example/quickstart/numerical.pdf
 include example/quickstart/survey.json example/quickstart/roster.json example/quickstart/key.json example/quickstart/sample.pdf example/quickstart/inline.pdf
 include tests/smoke.py
 include tests/test_print_upload.py

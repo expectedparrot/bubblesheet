@@ -25,7 +25,7 @@ in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 ## Input files
 
-- Survey JSON is the output of `Survey.to_dict()`. Use fixed options and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
+- Survey JSON is the output of `Survey.to_dict()`. Use fixed options or bounded numerical questions and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
 - The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
 - The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
 
@@ -100,6 +100,29 @@ Print single-sided at 100%. Give each student only their own pages. Anyone
 holding a page can access its personal link. Students scan **SCAN ME to submit**
 or click the code in the PDF. Keep both codes and all four corner squares in
 the uploaded image so the reader can identify the page.
+
+## Numerical rulers
+
+Try `bubblesheet demo --numerical --project exams/numbers`. The [sample PDF](../example/quickstart/numerical.pdf) mixes four rulers with one multiple-choice question. See the [EDSL survey](../example/quickstart/numerical-survey.json) and [key](../example/quickstart/numerical-key.json).
+
+```python
+from edsl import QuestionNumerical
+
+year = QuestionNumerical(
+    question_name="revolution",
+    question_text="In what year did fighting begin at Lexington and Concord?",
+    min_value=1770,
+    max_value=1790,
+)
+```
+
+Both bounds are required. BubbleSheet automatically selects inline placement for surveys with rulers. Leave off the grid flags. Sampling and question shuffling work normally. Shuffling choices keeps the ruler in ascending order.
+
+The 160 mm line includes both endpoints. Whole-number bounds spanning 2 through 25 units default to one tick per unit. Other ranges use 20 equal intervals, so 0 to 1 has ticks every 0.05. To override this, add `"ruler_step": 0.25` to the question in the exported JSON. This BubbleSheet setting must divide the range into 1 to 25 equal intervals. Inspect `ruler_steps` in the setup receipt and preview the PDF before printing.
+
+Students should center a single dark X on a tick. Use grayscale scans or clear phone photos that show the pale line. The reader records a tick value and flags blanks, multiple marks, and uncertain positions for review. Confirm a value with `correct --student D01 --question 1 --answer 1775` or record a blank with `--answer -`. The reader cannot recover arbitrary precision between ticks.
+
+An exact key such as `{"revolution": 1775}` accepts one tick. A key of `{"revolution": {"value": 1775, "tolerance": 1}}` accepts 1774, 1775 and 1776. Tolerance is inclusive and uses the ruler's units. It affects grading only. To revise it, import the updated key and run `grade`. Changing tick spacing requires new sheets.
 
 ## Give students different versions
 

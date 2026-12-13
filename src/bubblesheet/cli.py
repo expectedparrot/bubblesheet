@@ -98,10 +98,14 @@ def cmd_demo(a, pr):
                           exit_code=EXIT_VALIDATION)
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
-        args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
-                "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
+        if a.numerical:
+            args = ["setup", "--title", "Numbers on a line", "--inline-bubbles", "--no-handout"]
+        else:
+            args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
+                    "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
         for name in ("survey", "roster", "key"):
-            path = stack.enter_context(resources.as_file(inputs.joinpath(name + ".json")))
+            prefix = "numerical-" if a.numerical and name != "roster" else ""
+            path = stack.enter_context(resources.as_file(inputs.joinpath(prefix + name + ".json")))
             args.extend(["--" + name, str(path)])
         data, warnings = cmd_setup(build_parser().parse_args(args), pr)
     data["next_steps"] = ["Show the instructor the generated PDF and pause before simulating.",
@@ -131,7 +135,8 @@ def cmd_import_survey(a, pr):
     for q in questions:
         types[q["type"]] = types.get(q["type"], 0) + 1
     return {"questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
-            "max_options": max(len(q["options"]) for q in questions),
+            "max_options": max((len(q["options"]) for q in questions if q["type"] != "numerical"), default=0),
+            "ruler_steps": {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"},
             "saved": str(pr.path("survey.json")), "next_steps": pr.status()["next_steps"]}, warnings
 
 
@@ -185,7 +190,7 @@ def cmd_import_key(a, pr):
     for n, v in key.items():
         if n in by_name:
             idx = reader.key_indexes(by_name[n], v)
-            if not by_name[n]["multi"] and len(idx) != 1:
+            if by_name[n]["type"] != "numerical" and not by_name[n]["multi"] and len(idx) != 1:
                 raise BubbleError("VALIDATION_ERROR", f"key for {n} has {len(idx)} answers but it is a choose-one question",
                                   exit_code=EXIT_VALIDATION)
     missing = [q["name"] for q in questions if q["name"] not in key]
@@ -267,12 +272,13 @@ def cmd_build_sheets(a, pr):
     students = pr.load("roster.json", required="Run: bubblesheet import-roster --roster FILE")
     paper = a.paper or pr.meta.get("paper") or "letter"
     data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
-                        handout=not a.no_handout, include_questions=include, randomization=design, inline_bubbles=inline)
+                        handout=not a.no_handout, include_questions=include, randomization=design,
+                        inline_bubbles=inline if a.placement or was_inline else None)
     pr.update_meta(paper=paper)
     warnings = []
     if design:
         data["files"]["form_keys"] = _form_keys(pr, pr.layout(), pr.load("key.json", default={}))
-    if design and not include and a.no_handout:
+    if design and not data["questions_on_sheet"] and a.no_handout:
         warnings.append("No personalized handouts generated. Supply each student the exact order from sheets/layout.json.")
     if old and old["survey_id"] != data["form_id"]:
         warnings.append(f"the form changed ({old['survey_id']} -> {data['form_id']}): sheets printed earlier "
@@ -284,7 +290,9 @@ def cmd_build_sheets(a, pr):
     if pr.path("results", "raw.json").exists():
         warnings.append("results/ holds a reading made with the previous sheets")
     data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
-    if inline:
+    if data["ruler_steps"]:
+        data["print_instructions"] += " Mark one X on a tick for each ruler. Scan every page."
+    elif inline:
         data["print_instructions"] += " Fill the bubbles beside the choices. Scan every page."
     elif design and not a.no_handout:
         data["print_instructions"] += " Match each personalized handout to the student ID and form on the sheet."
@@ -417,8 +425,7 @@ def cmd_review(a, pr):
     total = len(review)
     return {"pending": total, "showing": min(total, a.limit), "items": review[:a.limit],
             "how_to_resolve": "Show the instructor each image. Record what they decide with: bubblesheet correct "
-                              "--student ID --question N --answer B   (A+C for several, - for a real blank). "
-                              "To accept what was detected, pass the detected letters.",
+                              "--student ID --question N --answer B   (A+C for several, 1775 for a ruler, - for blank).",
             "next_steps": ["bubblesheet correct ..."] if total else ["nothing to review"]}, warnings
 
 
@@ -440,7 +447,8 @@ def cmd_correct(a, pr):
     try:
         idx = reader.parse_letters(q, a.answer)
     except ValueError as e:
-        raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {', '.join(q['labels'])}, A+C style for several, - for blank",
+        hint = ", A+C style for several" if q["multi"] else ""
+        raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {', '.join(q['labels'])}{hint}, - for blank",
                           exit_code=EXIT_VALIDATION)
     if not q["multi"] and idx is not None and len(idx) > 1:
         raise BubbleError("VALIDATION_ERROR", f"question {q['number']} is choose-one", exit_code=EXIT_VALIDATION)
@@ -552,6 +560,7 @@ def build_parser():
     demo = sub.add_parser("demo", help=summaries["demo"], description=summaries["demo"])
     demo.add_argument("--project", default="exams/first-run", help="New folder for the practice exam.")
     demo.add_argument("--inline-bubbles", action="store_true", help="Print each bubble beside its answer choice.")
+    demo.add_argument("--numerical", action="store_true", help="Try four numerical rulers and one multiple-choice question.")
     demo.set_defaults(fn=cmd_demo)
     add("status", cmd_status)
     sp = add("setup", cmd_setup)
@@ -592,7 +601,7 @@ def build_parser():
     sp = add("correct", cmd_correct)
     sp.add_argument("--student", required=True)
     sp.add_argument("--question", required=True, help="question number or question_name")
-    sp.add_argument("--answer", required=True, help="B, A+C, or - for blank")
+    sp.add_argument("--answer", required=True, help="B, A+C, a printed ruler value, or - for blank")
     sp = add("simulate", cmd_simulate)
     sp.add_argument("--phone", action="store_true")
     sp.add_argument("--skip", type=int, default=1)

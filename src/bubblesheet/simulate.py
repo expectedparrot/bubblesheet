@@ -93,6 +93,20 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
                 n = len(q["options"])
                 roll = rng.random()
                 kind = "clean"
+                if q["type"] == "numerical":
+                    marks = [rng.randrange(n)]
+                    if roll < .03:
+                        kind, marks = "blank", []
+                    elif roll < .06:
+                        kind, marks = "double", sorted(rng.sample(range(n), 2))
+                    for j in marks:
+                        x, y = q["bubbles"][j]
+                        cx, cy = round(x * S + rng.uniform(-4, 4)), round(y * S + rng.uniform(-3, 3))
+                        for direction in (-1, 1):
+                            dx, dy = rng.randint(14, 21), direction * rng.randint(14, 21)
+                            cv2.line(img, (cx - dx, cy - dy), (cx + dx, cy + dy), dark, 3, cv2.LINE_AA)
+                    truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
+                    continue
                 if q["multi"]:
                     marks = sorted(rng.sample(range(n), rng.randint(1, min(3, n))))
                     if roll < 0.04:

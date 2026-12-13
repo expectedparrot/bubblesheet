@@ -8,6 +8,7 @@ import numpy as np
 
 from .envelope import BubbleError
 from .forms import original_indexes, printed_questions
+from .rulers import accepted_ticks, label, number, read_x
 
 PX = 8                 # pixels per mm in the straightened page (about 200 dpi)
 LO = 0.12              # darkness below this is never a mark
@@ -279,7 +280,8 @@ def classify_page(scores, questions):
 def letters(q, picked):
     if picked is None:
         return "?"
-    return "+".join(q["labels"][j] for j in picked)
+    separator = " or " if q["type"] == "numerical" else "+"
+    return separator.join(q["labels"][j] for j in picked)
 
 
 def to_answer(q, picked):
@@ -294,6 +296,8 @@ def parse_letters(q, text):
     text = text.strip()
     if text in ("-", ""):
         return []                                    # a confirmed blank
+    if q["type"] == "numerical":
+        return [q["labels"].index(label(number(text)))]
     labels = [l.upper() for l in q["labels"]]
     picked = []
     for part in text.replace(",", "+").replace(";", "+").split("+"):
@@ -306,6 +310,8 @@ def parse_letters(q, text):
 
 def key_indexes(q, value):
     """Answer-key entry -> sorted option indexes."""
+    if q["type"] == "numerical":
+        return accepted_ticks(q, value)
     values = value if isinstance(value, list) else [value]
     idx = []
     for v in values:
@@ -367,7 +373,7 @@ def write_form_keys(layout, key, path):
                 original = pool[name]
                 pairs = list(zip(q["labels"], q["option_order"]))
                 mapping = " ".join(f"{label}={original['labels'][i]}" for label, i in pairs)
-                printed_key = "+".join(label for label, i in pairs if i in indexes.get(name, ()))
+                printed_key = letters(q, [j for j, (_, i) in enumerate(pairs) if i in indexes.get(name, ())])
                 yield [layout["survey_id"], sid, student["name"], q["page"], q["number"], name,
                        original["number"], mapping, printed_key, letters(original, indexes.get(name, []))]
 
@@ -436,8 +442,11 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
         else:
             pages_seen[sid].append(page_no)
 
-        decisions = classify_page(bubble_scores(info["dark"], layout, qs), qs)
+        choices = [q for q in qs if q["type"] != "numerical"]
+        decisions = classify_page(bubble_scores(info["dark"], layout, choices), choices) if choices else {}
         for q in qs:
+            if q["type"] == "numerical":
+                decisions[q["name"]] = read_x(info["dark"], q, PX)
             idx, issue, _ = decisions[q["name"]]
             picked[sid][q["name"]] = idx
             if issue:
@@ -486,6 +495,8 @@ def report(layout, raw, out, key=None, corrections=None):
             warnings.append(f"{len(unkeyed)} question(s) have no key and are not graded: {', '.join(unkeyed[:10])}")
 
     def correct(q, idx):
+        if q["type"] == "numerical":
+            return bool(idx) and idx[0] in key_idx[q["name"]]
         return idx is not None and sorted(idx) == key_idx[q["name"]]
 
     header = ["student_id", "name", "pages", "needs_review"]
@@ -526,7 +537,8 @@ def report(layout, raw, out, key=None, corrections=None):
             q = printed[sid][name]
             review.append({"student_id": sid, "name": roster[sid], "question": q["number"], "question_name": name,
                            "issue": issue, "detected": letters(q, picked[sid][name]),
-                           "valid_answers": q["labels"], "choose": "any number" if q["multi"] else "one",
+                           "valid_answers": q["labels"], "choose": "one tick" if q["type"] == "numerical"
+                           else "any number" if q["multi"] else "one",
                            "image": str(out / crop)})
     review.sort(key=lambda r: (r["name"], r["question"]))
     write_csv(out / "review.csv", ["student_id", "name", "question", "question_name", "issue", "detected", "image"],
@@ -555,7 +567,7 @@ def report(layout, raw, out, key=None, corrections=None):
             got = [original[sid][q["name"]] for sid in roster if q["name"] in original[sid]]
             counts = [sum(1 for g in got if g is not None and j in g) for j in range(len(q["labels"]))]
             right = sum(1 for g in got if correct(q, g))
-            items.append([q["number"], q["name"], "+".join(q["labels"][j] for j in key_idx[q["name"]]),
+            items.append([q["number"], q["name"], letters(q, key_idx[q["name"]]),
                           len(got), round(100 * right / len(got), 1) if got else "",
                           "  ".join(f"{l}:{c}" for l, c in zip(q["labels"], counts))])
         write_csv(out / "items.csv", ["question", "question_name", "key", "responses", "percent_correct",

@@ -55,7 +55,7 @@ def assign(pool, students, config):
         for index in selected:
             q = pool[index]
             order = list(range(len(q["options"])))
-            if config["shuffle_options"]:
+            if config["shuffle_options"] and q["type"] != "numerical":
                 rng("options", q["name"]).shuffle(order)
             forms[sid].append({"question_name": q["name"], "option_order": order})
     return forms
@@ -70,7 +70,8 @@ def printed_questions(layout, sid):
     for slot, entry in zip(layout["slots"], layout["forms"][sid]):
         q = pool[entry["question_name"]]
         order = entry["option_order"]
-        labels = list(string.ascii_uppercase[:len(order)]) if layout["randomization"]["shuffle_options"] else q["labels"]
+        shuffle = layout["randomization"]["shuffle_options"] and q["type"] != "numerical"
+        labels = list(string.ascii_uppercase[:len(order)]) if shuffle else q["labels"]
         # Inline coordinates depend on the assigned question and its choice order.
         position = slot.copy()
         position["bubbles"] = entry["bubbles"] if "bubbles" in entry else slot["bubbles"][:len(order)]

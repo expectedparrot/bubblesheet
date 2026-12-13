@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .envelope import BubbleError
 from .forms import assign, printed_questions
+from .rulers import ticks
 
 import cv2
 import qrcode
@@ -56,6 +57,12 @@ def load_questions(data):
     raw = data["questions"] if isinstance(data, dict) else data
     questions, skipped = [], []
     for q in raw:
+        if q.get("question_type") == "numerical":
+            values, labels, step = ticks(q)
+            questions.append(dict(number=len(questions) + 1, name=q["question_name"],
+                                  text=q.get("question_text", ""), type="numerical", multi=False,
+                                  options=values, labels=labels, ruler_step=step))
+            continue
         opts = q.get("question_options")
         if not isinstance(opts, list) or len(opts) < 2:
             skipped.append(q.get("question_name", "?"))
@@ -74,7 +81,7 @@ def load_questions(data):
             "max_selections": q.get("max_selections"),
         })
     if not questions:
-        die("no questions with question_options found in the survey")
+        die("no fixed-choice or bounded numerical questions found in the survey")
     names = [q["name"] for q in questions]
     if len(set(names)) != len(names):
         die("question_name values must be unique")
@@ -170,6 +177,8 @@ def inline_block(q, width):
         return lines
 
     prompt = wrap(q["text"] + (" (choose all that apply)" if q["multi"] else ""), width)
+    if q["type"] == "numerical":
+        return dict(prompt=prompt, height=34 + 5 * len(prompt))
     # Two columns only for single-line choices, so shuffling never changes block height.
     cols = 2 if all("\n" not in str(o) and pdfmetrics.stringWidth(str(o), FONT, 11) <= (width / 2 - 12) * mm
                     for o in q["options"]) else 1
@@ -205,6 +214,10 @@ def inline_layout(questions, page_w, page_h, forms):
             if not forms:
                 e.update(slot)
             y = top + 10 + 5 * len(block["prompt"])
+            if pool[name]["type"] == "numerical":
+                n = len(pool[name]["labels"])
+                e["bubbles"] = [[30 + 160 * j / (n - 1), y + 9] for j in range(n)]
+                continue
             e["bubbles"] = []
             for j, idx in enumerate(e.get("option_order", range(len(block["choices"])))):
                 col = j % block["cols"]
@@ -345,6 +358,24 @@ def draw_questions(p, layout):
         y += block_height + min(8, spare / len(blocks))
 
 
+def draw_ruler(p, q):
+    points = q["bubbles"]
+    left, y = points[0]
+    right = points[-1][0]
+    p.text(left, y - 9, f"Center one X on a tick. The tick spacing is {q['ruler_step']}.",
+           size=9, gray=.2)
+    p.c.setStrokeGray(.68)
+    p.c.setLineWidth(.85)
+    p.c.line(p.X(left), p.Y(y), p.X(right), p.Y(y))
+    intervals = len(points) - 1
+    stride = next(s for s in (1, 5, 2, 3, 4, 6, intervals) if intervals % s == 0 and intervals // s <= 10)
+    for i, ((x, y), label) in enumerate(zip(points, q["labels"])):
+        major = i % stride == 0
+        p.c.line(p.X(x), p.Y(y - (1.8 if major else 1)), p.X(x), p.Y(y + (1.8 if major else 1)))
+        if major:
+            p.text(x, y + 8, label, size=10, align="center", max_w=min(25, 160 * stride / intervals - 2))
+
+
 def draw_inline(p, q, block, width):
     top = q["top"]
     p.c.setStrokeGray(.72)
@@ -357,6 +388,9 @@ def draw_inline(p, q, block, width):
     p.text(15, top + 7, f"{q['number']:02}", 13, bold=True, gray=.25)
     for j, line in enumerate(block["prompt"]):
         p.text(30, top + 7 + j * 5, line, 11)
+    if q["type"] == "numerical":
+        draw_ruler(p, q)
+        return
     order = q.get("option_order", range(len(q["options"])))
     for (x, y), label, idx in zip(q["bubbles"], q["labels"], order):
         p.bubble(x, y, q["multi"], label)
@@ -378,8 +412,13 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     p.text(tx, 17, student["name"], size=16, bold=True, max_w=room)
     p.text(tx, 23.5, f"ID {student['id']}", size=10, max_w=room)
     p.text(tx, 29.5, title, size=10, gray=0.25, max_w=room)
+    has_ruler = any(q["type"] == "numerical" and q["page"] == page_no for q in layout["questions"])
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
+    if has_ruler:
+        p.text(tx, 37, "Use dark pencil or black pen. Mark one X on each ruler.", size=8, max_w=room)
+        p.text(tx, 42.5, "Fill bubbles completely for multiple-choice questions.", size=8, max_w=room)
+    elif submit_url:
         p.text(tx, 37, "Fill marks completely with dark pencil or black pen.", size=8, max_w=room)
         p.text(tx, 42.5, "Circles: choose one. Squares: choose all that apply.", size=8, max_w=room)
     else:
@@ -466,6 +505,10 @@ def draw_handout(path, layout, pagesize):
             y -= 5
             hint = "  (choose all that apply)" if q["multi"] else ""
             line(f"{q['number']}.  {q['text']}{hint}", FONT_B, 10.5)
+            if q["type"] == "numerical":
+                line(f"Mark an X on the answer sheet from {q['labels'][0]} to {q['labels'][-1]} "
+                     f"in steps of {q['ruler_step']}.", FONT, 10.5, indent=7 * mm)
+                continue
             for label, opt in zip(q["labels"], q["options"]):
                 line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
         c.showPage()
@@ -474,9 +517,14 @@ def draw_handout(path, layout, pagesize):
 
 # ---------------------------------------------------------------- build
 def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None,
-          inline_bubbles=False):
+          inline_bubbles=None):
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
     questions, skipped, _ = load_questions(survey)
+    rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
+    if rulers and inline_bubbles is False:
+        die("numerical rulers require the inline layout. Use --inline-bubbles or omit the grid flag.")
+    if inline_bubbles is None:
+        inline_bubbles = bool(rulers)
     pagesize = letter if paper == "letter" else A4
     page_w, page_h = round(pagesize[0] / mm, 2), round(pagesize[1] / mm, 2)
     forms = assign(questions, students, randomization) if randomization else None
@@ -512,7 +560,7 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         draw_handout(out / "questions.pdf", layout, pagesize)
         files["handout"] = str(out / "questions.pdf")
     return {"form_id": survey_id, "students": len(students), "questions": len(layout.get("slots", questions)),
-            "pool_size": len(questions), "randomization": randomization,
+            "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
             "pages_per_student": layout["n_pages"], "sheets_to_print": len(students) * layout["n_pages"],
             "skipped_questions": skipped, "files": files}

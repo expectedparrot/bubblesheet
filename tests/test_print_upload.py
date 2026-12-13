@@ -174,6 +174,66 @@ class PrintUploadTest(unittest.TestCase):
         self.command("build-sheets", "--inline-bubbles", code=5)
         self.assertEqual(original, path.read_bytes())
 
+    def test_numerical_rulers(self):
+        pr = self.project
+        q = dict(question_name="year", question_text="Mark a year.", question_type="numerical",
+                 min_value=1770, max_value=1790)
+        pr.save({"questions": [q]}, "survey.json")
+        pr.save({"year": 1775}, "key.json")
+        self.command("build-sheets", "--no-questions", code=5)
+        marks = [(1775,), (1770,), (1790,), (1776,), (), (1775.5,), (1773, 1782), (1774,)]
+        pr.save([{"id": str(i), "name": f"Test {i}"} for i in range(len(marks))], "roster.json")
+        data = self.command("build-sheets", "--shuffle-options", "--seed", "11")
+        self.assertEqual(data["ruler_steps"], {"year": "1"})
+        self.assertTrue(data["inline_bubbles"])
+        scan = pr.path("years.pdf")
+        with pymupdf.open(data["files"]["sheets"]) as doc:
+            for page, years in zip(doc, marks):
+                # Find the 160 mm line in the printed PDF without consulting the layout.
+                bars = [d["rect"] for d in page.get_drawings() if 450 < d["rect"].width < 455]
+                self.assertEqual(len(bars), 1)
+                bar = bars[0]
+                self.assertTrue(page.search_for("1775"))
+                for year in years:
+                    x = bar.x0 + bar.width * (year - 1770) / 20
+                    for slope in ([1] if page.number == 7 else [1, -1]):
+                        page.draw_line((x-5, bar.y0-6*slope), (x+5, bar.y0+6*slope), width=1.3)
+            doc.save(scan)
+        result = self.command("read", str(scan), "--overlays")
+        self.assertEqual(result["students_read"], 8)
+        review = self.command("review")["items"]
+        self.assertEqual({r["student_id"] for r in review}, {"4", "5", "6", "7"})
+        self.assertTrue(all(Path(r["image"]).is_file() for r in review))
+        self.assertEqual([r["answer"]["year"] for r in pr.load("results", "results.json")],
+                         [1775, 1770, 1790, 1776, None, None, None, None])
+        self.assertEqual(result["score_summary"]["mean_percent"], 12.5)
+        self.command("correct", "--student", "5", "--question", "1", "--answer", "1775.5", code=5)
+        self.command("correct", "--student", "5", "--question", "1", "--answer", "1775")
+        self.command("correct", "--student", "4", "--question", "1", "--answer", "-")
+        pr.save({"year": {"value": 1775, "tolerance": 1}}, "new.json")
+        self.command("import-key", "--key", str(pr.path("new.json")))
+        self.assertEqual(self.command("grade")["score_summary"]["mean_percent"], 37.5)
+        self.assertEqual(len(self.command("review")["items"]), 2)
+
+    def test_numerical_ranges_and_keys(self):
+        pr = self.project
+        q = dict(question_name="decimal", question_text="Mark a value.", question_type="numerical",
+                 min_value=-1, max_value=1, ruler_step=.1)
+        for change in ({"max_value": None}, {"min_value": 1}, {"ruler_step": .01}, {"ruler_step": .3}):
+            pr.save({"questions": [dict(q, **change)]}, "survey.json")
+            self.command("build-sheets", code=5)
+        pr.save({"questions": [q]}, "survey.json")
+        self.command("build-sheets")
+        self.assertEqual(pr.layout()["questions"][0]["options"][7], -.3)
+        for invalid in ("A", 2, .35, {"value": .3, "tolerance": -.1}):
+            pr.save({"decimal": invalid}, "invalid.json")
+            self.command("import-key", "--key", str(pr.path("invalid.json")), code=5)
+        pr.save({"decimal": {"value": -.3, "tolerance": .1}}, "decimal.json")
+        self.command("import-key", "--key", str(pr.path("decimal.json")))
+        self.command("read", str(pr.path("sheets", "sheets.pdf")))
+        self.command("correct", "--student", "01", "--question", "1", "--answer", "-0.4")
+        self.assertEqual(self.command("grade")["score_summary"]["max_percent"], 100)
+
     def test_multiple_uploads(self):
         class File:
             suffix = "jpeg"

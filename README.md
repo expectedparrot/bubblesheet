@@ -43,6 +43,7 @@ Use only fictional data. Don't publish anything or ask for an API key.
 | What you want | Try saying this to your agent |
 |---|---|
 | Bubbles next to each choice | “Use inline bubbles so students mark their answers right beside the choices. Show me the PDF before I print.” |
+| Numerical answers | “Ask when the American Revolution began. Print a ruler from 1770 to 1790 with a tick for each year. Give credit for 1775.” |
 | A short quiz with a grid | “Put the answer grid at the top and the five questions below it.” |
 | A long exam | “Make a separate question booklet and answer sheet for each student. Use A4.” |
 | An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
@@ -52,7 +53,13 @@ Use only fictional data. Don't publish anything or ask for an API key.
 
 With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
 
-The reader handles questions with fixed choices, including true/false and select-all questions. It skips open-ended responses. Ask your agent to list any skipped or unkeyed questions before printing.
+The reader handles fixed choices, including true/false and select-all questions, and bounded numerical questions. It skips free text. Ask your agent to list any skipped or unkeyed questions before printing.
+
+### Mark a number with an X
+
+[See the numerical quiz PDF](example/quickstart/numerical.pdf) or ask your agent to run `bubblesheet demo --numerical --project exams/numbers`. Students center one X on a tick. BubbleSheet reports the tick value and flags unclear marks for review. You can require an exact answer or allow a tolerance, such as one year either side of 1775.
+
+Use EDSL's `QuestionNumerical` with lower and upper bounds. You can mix rulers and bubbles on the same page. Check the [tick spacing and grading settings](docs/cli.md#numerical-rulers) before printing.
 
 ### One answer key for every version
 

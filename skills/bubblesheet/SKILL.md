@@ -51,7 +51,7 @@ Gather three things from the instructor:
   If they only have questions in a document, build the survey with EDSL first. Use
   `QuestionMultipleChoice` for choose-one, `QuestionCheckBox` for choose-all-that-apply, and a
   multiple-choice question with options `["True", "False"]` for true/false. Give every question a unique
-  `question_name`. Questions without options (free text) cannot go on the sheet.
+  `question_name`. Use bounded `QuestionNumerical` for rulers. Free text is skipped.
 - **Roster**: JSON `[{"id": "1001", "name": "..."}]` or a CSV with `id,name` columns.
 - **Answer key** (optional, can be added later): JSON `{"question_name": "option text"}`, with a list of
   option texts for checkbox questions. Letters (`"B"`, `["A","C"]`) also work.
@@ -78,6 +78,12 @@ Tell the instructor:
 - Circles are choose-one, squares are choose-all-that-apply.
 - Suggest `bubblesheet simulate --project DIR --phone` if they want to see the reader tested on fake
   photos first. `silent_errors` in its result must be 0.
+
+### Numerical rulers
+
+Use EDSL `QuestionNumerical` with finite `min_value` and `max_value`. The layout automatically uses inline placement. Check `ruler_steps` in the receipt. Use the exported JSON field `ruler_step` to specify 1 to 25 equal intervals. Keep tick values in ascending order. Tell students to mark one X centered on a tick and scan every page in grayscale.
+
+Use a numeric exact key or an instructor-approved inclusive tolerance such as `{"year": {"value": 1775, "tolerance": 1}}`. Confirm ambiguous X marks with the instructor. Pass the printed number to `correct --answer`, or `-` for a blank. Use `bubblesheet demo --numerical --project NEW_FOLDER` for practice.
 
 ### Personalized versions
 
