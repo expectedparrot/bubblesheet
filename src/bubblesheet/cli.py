@@ -1,4 +1,7 @@
-"""bubblesheet: agent-facing CLI. Every invocation prints exactly one JSON envelope on stdout.
+"""BubbleSheet by Expected Parrot
+
+Build paper exams from EDSL surveys and grade local scans or Expected Parrot Humanize uploads.
+Every invocation prints exactly one JSON envelope on stdout.
 
   {"status": "ok", "data": {...}, "warnings": [...]}
   {"status": "error", "error": {"code": "...", "message": "...", "suggestion": "..."}}
@@ -96,7 +99,7 @@ def cmd_demo(a, pr):
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
         args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
-                "--shuffle-questions", "--shuffle-options", "--include-questions", "--no-upload-survey"]
+                "--shuffle-questions", "--shuffle-options", "--include-questions"]
         for name in ("survey", "roster", "key"):
             path = stack.enter_context(resources.as_file(inputs.joinpath(name + ".json")))
             args.extend(["--" + name, str(path)])

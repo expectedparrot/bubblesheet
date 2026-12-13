@@ -1,7 +1,7 @@
 include example/build_example.py example/survey.json example/key.json example/roster.json
 include skills/bubblesheet/SKILL.md
 include skills/bubblesheet/FIRST_RUN.md
-include START.html docs/cli.md docs/workflow.svg
+include START.html docs/cli.md docs/workflow.svg docs/logo.png docs/practice.png
 include example/quickstart/survey.json example/quickstart/roster.json example/quickstart/key.json example/quickstart/sample.pdf
 include tests/smoke.py
 include tests/test_print_upload.py

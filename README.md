@@ -1,6 +1,11 @@
+<img align="right" src="docs/logo.png" width="160" alt="BubbleSheet logo showing the Expected Parrot filling in a quiz">
+
 # BubbleSheet
 
-**Print a paper quiz, scan the answers, and review the marks that need your judgment.** Your coding agent handles installation and runs the grading software. You choose the questions, approve the answer key, and decide how to score unclear marks.
+**Created by [Expected Parrot](https://www.expectedparrot.com/)**<br>
+Turn an EDSL survey into personalized paper exams. Grade scans locally or collect photos through **Expected Parrot Humanize**. Your coding agent runs the software and shows you any marks that need your judgment.
+
+![The practice run starts with three personalized quizzes. BubbleSheet flags a blank on a simulated scan. After you confirm the blank, the gradebook shows scores of 1/5, 2/5 and 4/5.](docs/practice.png)
 
 [See a three-student sample PDF](example/quickstart/sample.pdf) · [Read the guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
 
@@ -8,12 +13,12 @@
 
 Open your coding agent in any folder where you want to keep the practice exam. Use an agent that can run commands, such as Codex or Claude Code.
 
-**Click the copy icon** on the block below, paste it into your agent's chat, and press Enter. The agent installs the CLI directly from GitHub. You don't need to download a ZIP, clone a repository, or run a terminal command.
+**Click the copy icon** on the block below, paste it into your agent's chat, and press Enter. The agent installs BubbleSheet directly from GitHub. **EDSL installs automatically** in the same environment. You don't need to download a ZIP, clone a repository, or run a terminal command.
 
 ```text
-Install BubbleSheet for me in an isolated Python 3.12 environment using uv or pip.
-Give the installer this exact package specification, including the extras.
-"bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+Use uv or pip in an isolated Python 3.12 environment to install
+"bubblesheet[heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+Verify that the included EDSL CLI works by running "ep --help" in that environment.
 
 Run "bubblesheet guide" and follow its instructions using the installed CLI.
 Show me the sample quiz, simulate a scan, and walk me through grading it.

@@ -6,12 +6,18 @@ build-backend = "setuptools.build_meta"
 name = "bubblesheet"
 version = "0.1.0"
 readme = "README.md"
-description = "Printable bubble sheets for EDSL surveys, read back from scans or phone photos. Agent-facing CLI: every command returns a JSON envelope."
-requires-python = ">=3.9"
-dependencies = ["reportlab", "qrcode", "opencv-python-headless", "pymupdf", "numpy", "zxing-cpp", "pillow"]
+authors = [{name = "Expected Parrot"}]
+description = "Create paper exams from EDSL surveys and grade local scans or photos collected through Expected Parrot Humanize."
+requires-python = ">=3.10"
+dependencies = ["edsl>=1.0.9", "reportlab", "qrcode", "opencv-python-headless", "pymupdf", "numpy", "zxing-cpp", "pillow"]
+
+[project.urls]
+Homepage = "https://www.expectedparrot.com/"
+Repository = "https://github.com/expectedparrot/bubblesheet"
+Documentation = "https://github.com/expectedparrot/bubblesheet#bubblesheet"
 
 [project.optional-dependencies]
-humanize = ["edsl"]
+humanize = []  # Keep existing install commands working. EDSL is now required.
 heic = ["pillow-heif"]
 
 [project.scripts]

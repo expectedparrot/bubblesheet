@@ -4,7 +4,7 @@ You are guiding an instructor through a local practice exam. Run the commands yo
 
 ## 1. Introduce the tour
 
-Show the installed version returned by `bubblesheet guide`. Explain that you will generate three quizzes, simulate a scan, and let the instructor handle an uncertain mark. All materials are bundled with the CLI. Check each command's JSON status and warnings. If a command fails, resolve it before moving on.
+Introduce BubbleSheet as a tool created by Expected Parrot and show the installed version returned by `bubblesheet guide`. Explain that it uses EDSL to prepare exams and can collect photos through Expected Parrot Humanize. For this local tour, you will generate three quizzes, simulate a scan, and let the instructor handle an uncertain mark. All materials are bundled with the CLI. Check each command's JSON status and warnings. If a command fails, resolve it before moving on.
 
 ## 2. Make three versions
 
@@ -14,7 +14,9 @@ Use a **new** project. If `exams/first-run` exists, choose an unused sibling suc
 bubblesheet demo --project exams/first-run
 ```
 
-Check the receipt for three students, a pool of ten, five questions per student, and one page each. Open `sheets/sheets.pdf` in a local viewer or give a clickable file link. Explain the bubbles, corner markers, and grading code. Compare two versions using the printed PDF and the instructor CSV at `data.steps.build-sheets.files.form_keys`. Show how one answer maps to two printed letters. Explain how a separate booklet works for a long exam.
+Check the receipt for three students, a pool of ten, five questions per student, and one page each. Confirm that `data.steps.build-upload-survey` lists three respondents. Explain that EDSL prepared an upload form locally and nothing has been published.
+
+Open `sheets/sheets.pdf` in a local viewer or give a clickable file link. Explain the bubbles, corner markers, and grading code. Compare two versions using the printed PDF and the instructor CSV at `data.steps.build-sheets.files.form_keys`. Show how one answer maps to two printed letters. Explain how a separate booklet works for a long exam.
 
 **Pause.** Ask whether they want to inspect the versions further or continue to the simulated scan. Wait for their reply.
 

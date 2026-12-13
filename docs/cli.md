@@ -4,16 +4,19 @@
 
 ## Install
 
-Install directly from GitHub with uv and Git. Run the CLI from any directory where you want to keep your exams.
+Install directly from GitHub with uv and Git. These commands create an isolated environment on macOS or Linux and verify both CLIs.
 
 ```sh
-uv tool install --python 3.12 "bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install "bubblesheet[heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+ep --help
 bubblesheet guide
 ```
 
-With pip in an isolated Python 3.12 environment, use `python -m pip install "bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"`. If Git is unavailable, replace the URL including `git+` with `https://github.com/expectedparrot/bubblesheet/archive/refs/heads/main.zip` in the installer command.
+With pip in an isolated Python 3.12 environment, use `python -m pip install "bubblesheet[heic] @ git+https://github.com/expectedparrot/bubblesheet.git"`. If Git is unavailable, replace the URL including `git+` with `https://github.com/expectedparrot/bubblesheet/archive/refs/heads/main.zip` in the installer command.
 
-The `humanize` extra includes EDSL for building the upload survey. The `heic` extra reads HEIC photos. For local scans only, omit the extras and use `setup --no-upload-survey`. The demo, guides and practice data come with the base CLI.
+Every installation includes EDSL and its `ep` CLI. The optional `heic` extra adds HEIC photo support. For local scans only, you can skip creating the upload form with `setup --no-upload-survey`.
 
 Run `bubblesheet guide` for the interactive walkthrough, `bubblesheet demo --project exams/first-run` for a fresh practice exam, and `bubblesheet guide --exam` for the real exam workflow.
 

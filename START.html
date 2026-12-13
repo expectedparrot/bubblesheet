@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Start with BubbleSheet</title>
+<title>Start with BubbleSheet by Expected Parrot</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f7f8;color:#142f40;font:17px/1.5 system-ui,-apple-system,sans-serif}
 main{max-width:980px;margin:0 auto;padding:clamp(18px,4vw,48px)}
 header{display:flex;align-items:center;gap:12px;color:#066957;font-weight:740;font-size:20px}
+header img{width:clamp(88px,16vw,134px);height:auto}
+header small{display:block;font-size:14px;font-weight:500}
 h1{font-size:clamp(30px,4.6vw,48px);line-height:1.15;letter-spacing:-.035em;margin:20px 0 14px}
 p{max-width:76ch;margin:12px 0}
 section{margin:24px 0 18px;padding:clamp(14px,3vw,24px);background:white;border-radius:14px;border:1px solid #c0d4dc}
@@ -22,29 +24,29 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px;m
 #status{color:#066957;font-size:15px;font-weight:600}
 #status:empty{display:none}
 figure{overflow-x:auto;margin:20px -8px 0}
-figure img{display:block;width:100%;min-width:690px}
+figure img{display:block;width:100%}
 footer{margin-top:16px;font-size:15px}
 </style>
 </head>
 <body>
 <main>
-<header><svg width="36" height="28" viewBox="0 0 36 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="7" r="4" fill="currentColor"/><circle cx="18" cy="7" r="4"/><circle cx="30" cy="7" r="4"/><circle cx="6" cy="21" r="4"/><circle cx="18" cy="21" r="4" fill="currentColor"/><circle cx="30" cy="21" r="4"/></svg>BubbleSheet</header>
+<header><img src="docs/logo.png" alt="Expected Parrot filling in a quiz"><div>BubbleSheet<small>Created by <a href="https://www.expectedparrot.com/">Expected Parrot</a></small></div></header>
 <h1>Grade your first paper quiz</h1>
 <p>Copy this prompt into your coding agent from any working folder. Your agent will install BubbleSheet, show you three personalized quizzes, and guide you through grading a simulated scan.</p>
-<p><strong>For this practice run, all you need is your coding agent.</strong> You can try it before you have a printer, class list, or Expected Parrot account.</p>
+<p>BubbleSheet includes EDSL. You can grade scans locally or collect photos through <strong>Expected Parrot Humanize</strong>. The practice run works without a printer, class list, or Expected Parrot account.</p>
 <section>
 <div class="row"><h2>Give this to your agent</h2><button type="button" id="copy">Copy prompt</button></div>
 <p id="status" role="status" aria-live="polite"></p>
-<pre id="prompt">Install BubbleSheet for me in an isolated Python 3.12 environment using uv or pip.
-Give the installer this exact package specification, including the extras.
-"bubblesheet[humanize,heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+<pre id="prompt">Use uv or pip in an isolated Python 3.12 environment to install
+"bubblesheet[heic] @ git+https://github.com/expectedparrot/bubblesheet.git"
+Verify that the included EDSL CLI works by running "ep --help" in that environment.
 
 Run "bubblesheet guide" and follow its instructions using the installed CLI.
 Show me the sample quiz, simulate a scan, and walk me through grading it.
 Explain one step at a time and wait for my decisions. Keep the demo local.
 Use only fictional data. Don't publish anything or ask for an API key.</pre>
 </section>
-<figure><img src="docs/workflow.svg" alt="Prepare and print. Collect local scans or phone uploads, review flagged marks, then export grades."></figure>
+<figure><a href="docs/practice.png"><img src="docs/practice.png" alt="Three personalized quizzes, a simulated scan with a flagged blank, and the gradebook after review."></a></figure>
 <footer><a href="example/quickstart/sample.pdf">Preview the quiz PDF</a> &nbsp; · &nbsp; <a href="README.md">Read the full instructions</a></footer>
 </main>
 <script>

@@ -1,7 +1,12 @@
 """End-to-end smoke test: every command returns a parseable envelope and the reader makes no silent errors.
    python tests/smoke.py"""
 import json, shutil, subprocess, sys, tempfile
+from importlib.metadata import requires
 from pathlib import Path
+from packaging.requirements import Requirement
+
+assert any(dep.name == "edsl" and dep.marker is None
+           for dep in map(Requirement, requires("bubblesheet"))), "EDSL must be a base dependency"
 
 here = Path(__file__).resolve().parent.parent
 proj = Path(tempfile.mkdtemp()) / "exam"
@@ -19,6 +24,7 @@ def run(*args, expect="ok", code=0):
 ex = here / "example"
 d = run("setup", "--survey", str(ex / "survey.json"), "--roster", str(ex / "roster.json"), "--key", str(ex / "key.json"))
 assert d["steps"]["build-sheets"]["sheets_to_print"] == 12
+assert d["steps"]["build-upload-survey"]["respondents"] == 12
 for phone in ([], ["--phone"]):
     d = run("simulate", *phone)
     assert d["silent_errors"] == 0 and d["of_those_read_correctly"] == d["clearly_marked_answers"], d
