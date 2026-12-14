@@ -1,6 +1,6 @@
 # BubbleSheet command reference
 
-[Start with a coding agent](../README.md) · [Run the guided demo](../skills/bubblesheet/FIRST_RUN.md)
+[Start with a coding agent](../README.md) · [Build your first exam](../skills/bubblesheet/FIRST_RUN.md)
 
 ## Install
 
@@ -18,25 +18,26 @@ With pip in an isolated Python 3.12 environment, use `python -m pip install "bub
 
 Every installation includes EDSL and its `ep` CLI. The optional `heic` extra adds HEIC photo support. For local scans only, you can skip creating the upload form with `setup --no-upload-survey`.
 
-Run `bubblesheet guide` for the interactive walkthrough, `bubblesheet demo --project exams/first-run` for a fresh practice exam, and `bubblesheet guide --exam` for the real exam workflow.
+Run `bubblesheet guide` for the real exam workflow (`--exam` remains an alias). Build the exam and get feedback; demonstrations, simulations, and pilots are only for explicit requests.
 
 Local setup, simulation and grading need no API key. Set `EXPECTED_PARROT_API_KEY`
 in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 ## Input files
 
-- Use a native EDSL Survey saved as `.ep` or JSON from `Survey.to_dict()`. Use unique question names. See [paper question types](question-types.md) for grids, scales, linked rulers, structured handwriting, diagrams and the `demo --all-types` walkthrough. See the [ten-question pool](../example/quickstart/survey.json).
+- Always save the exam as `survey.ep` before paper conversion. Imports also accept JSON from `Survey.to_dict()` and save a native package first. Use unique question names. See [paper question types](question-types.md) for grids, scales, linked rulers, structured handwriting, diagrams and the `demo --all-types` walkthrough. See the [ten-question pool](../example/quickstart/survey.json).
 - The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
 - The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
 
 ## The flow
 
-Choose a new project directory for every exam. After setup, choose local scans or a deployed upload form. For local scans, omit `deploy` and `fetch` and pass the scan or directory to `read`. For uploads, keep any manually collected files outside `uploads/` because `fetch` clears that directory before downloading.
+Choose a new project directory for every exam. EP Humanize collection is the default. The exam `survey.ep` and collection `upload/upload_survey.ep` are distinct surveys. For local scans, omit `deploy` and `fetch` and pass the scan or directory to `read`. For uploads, keep any manually collected files outside `uploads/` because `fetch` clears that directory before downloading.
 
 Use the following commands one step at a time. Only use `correct` with an instructor-confirmed decision for that printed item.
 
-    bubblesheet setup   --project exams/unit3 --survey survey.json --roster roster.csv --key key.json --title "Unit 3 Quiz"
+    bubblesheet setup   --project exams/unit3 --survey survey.ep --roster roster.csv --key key.json --title "Unit 3 Quiz"
     bubblesheet deploy  --project exams/unit3        # publish the upload survey (Expected Parrot API key)
+    # deploy returns printable.files.sheets: print that PDF with Scan to complete codes
     bubblesheet fetch   --project exams/unit3        # after the exam: download the photos
     bubblesheet read    --project exams/unit3        # or: read ... scan.pdf
     bubblesheet review  --project exams/unit3
@@ -90,7 +91,7 @@ deploying. Switching between inline and a grid changes the form ID, so old
 scans need their original project. Use `--no-questions` or `--include-questions`
 to switch back to a grid when building a new exam.
 
-After deployment, add `--submit-qr` to `build-sheets` for a private copy with
+Deployment automatically creates a private copy with submission QR codes. To reprint, add `--submit-qr` to `build-sheets` for a private copy with
 personal upload codes. This uses the current grading layout and matches students
 to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
 
@@ -100,10 +101,23 @@ to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
 | `bubblesheet build-sheets --project exams/unit3 --submit-qr --include-questions` | `quiz-submit.pdf` |
 | `bubblesheet build-sheets --project exams/inline-practice --submit-qr --inline-bubbles` (after deploying an inline exam) | `quiz-submit.pdf` |
 
-Print single-sided at 100%. Give each student only their own pages. Anyone
-holding a page can access its personal link. Students scan **SCAN ME to submit**
+Print at 100%. Use `--duplex` for two-sided printing with long-edge flipping; each odd-length student packet gets a spacer. Use `--simplex` to remove padding. Spacers are excluded from answer-page counts and upload fields. Give each student only their own pages. Anyone
+holding a page can access its personal link. Students scan **Scan to complete**
 or click the code in the PDF. Keep both codes and all four corner squares in
 the uploaded image so the reader can identify the page.
+
+For a multi-page exam, ask whether students should mark bubbles beside the questions
+(`--inline-bubbles`) or use a separate scannable answer grid (`--no-questions`).
+Confirm the resulting page count: a separate grid often fits on one page, but this is
+not guaranteed. Writing and other special response formats require inline placement.
+Keep the instructor answer key private regardless of layout.
+
+Students open their personal link once, attach each numbered answer page in its matching
+`page_1`, `page_2`, … field, then submit once after all pages are attached. Photograph
+both sides separately when both contain answers. Skip spacers and question-only handouts.
+For versions with different page counts, students first enter the count from their page footer; fields beyond that count are skipped.
+For local collection, pass all answer pages together to `read` (or keep them in `uploads/`);
+each read processes the supplied inputs, so include earlier pages when adding a missing one.
 
 ## Written answers
 
@@ -120,7 +134,7 @@ For your own exam, use EDSL `QuestionFreeText` and pass a [line-count file](../e
 {"term": 1, "example": 6, "essay": 38}
 ```
 
-    bubblesheet setup --project exams/unit4 --survey survey.json --roster class.csv --lines lines.json --no-handout
+    bubblesheet setup --project exams/unit4 --survey survey.ep --roster class.csv --lines lines.json --no-handout
     bubblesheet read --project exams/unit4 scans.pdf
 
 Written prompts use inline placement. Keep written questions out of the objective answer key. Long answers continue onto numbered pages. Randomized forms may have different page counts. Check `student_pages` when present. Scan all pages together in any order. Each `read` replaces the current set of scans. Include previous pages when adding late scans.

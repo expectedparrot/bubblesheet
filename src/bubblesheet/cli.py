@@ -25,7 +25,7 @@ from .project import Project
 from .rulers import continuous
 
 COMMANDS = [
-    ("guide", "Get the guided practice exam, or use --exam for the instructor workflow."),
+    ("guide", "Build a real exam from survey.ep, review the PDF, and collect pages through EP Humanize."),
     ("demo", "Create a local practice quiz for three fictional students in a new project."),
     ("setup", "One step: import survey + roster (+ key), build sheets, build the upload survey. Add --deploy to publish it."),
     ("import-survey", "Import an EDSL survey (.ep, JSON from Survey.to_dict(), or --coop UUID) into the project."),
@@ -88,7 +88,7 @@ def cmd_status(a, pr):
 
 
 def cmd_guide(a, pr):
-    guide = "SKILL.md" if a.exam else "FIRST_RUN.md"
+    guide = "SKILL.md"
     instructions = resources.files("bubblesheet.guides").joinpath(guide).read_text(encoding="utf-8")
     return {"version": __version__, "instructions": instructions}, []
 
@@ -133,8 +133,7 @@ def cmd_demo(a, pr):
         if a.written:
             examples = json.loads(inputs.joinpath("written-answers.json").read_text(encoding="utf-8"))
             data["practice_answers"] = pr.save(examples, "practice-answers.json")
-    data["next_steps"] = ["Show the instructor the generated PDF and pause before simulating.",
-                          "Follow the practice scan instructions in bubblesheet guide."]
+    data["next_steps"] = ["Show the instructor the generated PDF and get feedback."]
     return data, warnings
 
 
@@ -174,6 +173,14 @@ def cmd_import_survey(a, pr):
             data = {"questions": data}
         data["bubblesheet_lines"] = _read_json(a.lines, "line counts")
     questions, skipped, _ = sheets.load_questions(data)
+    from .native import save_survey
+    try:
+        native_file = save_survey(data, pr.path("survey.ep"))
+    except Exception as exc:
+        raise BubbleError("VALIDATION_ERROR", f"Cannot save survey.ep ({type(exc).__name__}).",
+                          suggestion="Supply a valid EDSL Survey .ep file or Survey.to_dict() JSON.",
+                          exit_code=EXIT_VALIDATION) from exc
+    warnings.extend(sheets.question_warnings(questions))
     pr.save(data, "survey.json")
     if a.title or not pr.meta.get("title"):
         pr.update_meta(title=a.title or "Answer sheet")
@@ -186,7 +193,8 @@ def cmd_import_survey(a, pr):
             "questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
             "max_options": max((len(q["options"]) for q in questions if q["type"] != "numerical"), default=0),
             "ruler_steps": {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"},
-            "saved": str(pr.path("survey.json")), "next_steps": pr.status()["next_steps"]}, warnings
+            "saved": native_file, "paper_source": str(pr.path("survey.json")),
+            "next_steps": pr.status()["next_steps"]}, warnings
 
 
 def _load_roster_file(path):
@@ -267,7 +275,7 @@ def cmd_import_key(a, pr):
     return data, warnings
 
 
-def _submission_sheets(pr, include_questions):
+def _submission_sheets(pr, include_questions, duplex=None):
     from . import sheets
     deployment = pr.meta.get("humanize", {})
     uuid = deployment.get("uuid")
@@ -301,17 +309,21 @@ def _submission_sheets(pr, include_questions):
     if links.keys() != roster.keys():
         sheets.die("missing personal links for one or more students")
     pdf = pr.path("sheets", "quiz-submit.pdf" if include_questions else "sheets-submit.pdf")
-    sheets.write_sheets(layout, pdf, include_questions, links)
+    duplex = pr.meta.get("duplex", layout.get("duplex", False)) if duplex is None else duplex
+    sheets.write_sheets(layout, pdf, include_questions, links, duplex=duplex)
     return {"files": {"sheets": str(pdf)}, "form_id": layout["survey_id"],
             "questions_on_sheet": include_questions, "inline_bubbles": "inline_blocks" in layout,
-            "sheets_to_print": sum(page_count(layout, sid) for sid in roster),
-            "print_instructions": "Print single-sided at 100%. Personal links are private. Give each student only their own pages.",
+            **sheets.print_counts(layout, duplex),
+            "print_instructions": ("Print duplex, flip on long edge" if duplex else "Print single-sided") +
+                                  " at 100%. Personal links are private. Give each student only their own pages. "
+                                  "Upload every numbered answer page in one Humanize submission; skip spacers.",
             "next_steps": pr.status()["next_steps"]}, []
 
 
 def cmd_build_sheets(a, pr):
     from . import sheets
     old = pr.load("sheets", "layout.json")
+    duplex = a.duplex if a.duplex is not None else pr.meta.get("duplex", False)
     was_inline = bool(old and "inline_blocks" in old)
     placement = a.placement or ("inline" if was_inline else "grid")
     inline = placement == "inline"
@@ -328,15 +340,18 @@ def cmd_build_sheets(a, pr):
         if a.paper:
             raise BubbleError("USAGE_ERROR", "--submit-qr uses the existing layout. Omit --paper.",
                               exit_code=EXIT_USAGE)
-        return _submission_sheets(pr, include)
+        data, warnings = _submission_sheets(pr, include, duplex)
+        pr.update_meta(duplex=duplex)
+        return data, warnings
     survey = pr.load("survey.json", required="Run: bubblesheet import-survey --survey FILE")
     students = pr.load("roster.json", required="Run: bubblesheet import-roster --roster FILE")
     paper = a.paper or pr.meta.get("paper") or "letter"
     data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
                         handout=not a.no_handout, include_questions=include, randomization=design,
-                        inline_bubbles=inline if a.placement or was_inline else None, legacy_rulers=_legacy_rulers(pr))
-    pr.update_meta(paper=paper)
-    warnings = []
+                        inline_bubbles=inline if a.placement or was_inline else None, legacy_rulers=_legacy_rulers(pr),
+                        duplex=duplex)
+    pr.update_meta(paper=paper, duplex=duplex, questions_on_sheet=data["questions_on_sheet"])
+    warnings = sheets.question_warnings(pr.layout()["questions"])
     if design:
         data["files"]["form_keys"] = _form_keys(pr, pr.layout(), pr.load("key.json", default={}))
     if design and not data["questions_on_sheet"] and a.no_handout:
@@ -350,7 +365,12 @@ def cmd_build_sheets(a, pr):
                         "rebuild and redeploy it (build-upload-survey, deploy --force)")
     if pr.path("results", "raw.json").exists():
         warnings.append("results/ holds a reading made with the previous sheets")
-    data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
+    data["print_instructions"] = ("Print duplex, flip on long edge" if duplex else "Print single-sided") + \
+        " at 100% scale (actual size, not fit-to-page). This is a draft; deploy for the Scan to complete PDF."
+    if data["pages_per_student"] > 1:
+        warnings.append("Multi-page exam: confirm inline bubbles versus a separate answer sheet with the instructor. "
+                        "A separate grid may fit on one page; writing and other special formats require inline pages. "
+                        "Upload all numbered answer pages in one submission, excluding spacers and question-only handouts.")
     if data["writing_lines"]:
         data["print_instructions"] += " Write in the ruled areas and submit all pages, including continuations."
     elif data["ruler_steps"]:
@@ -369,9 +389,13 @@ def cmd_build_upload_survey(a, pr):
     survey, agents = humanize.build_upload_survey(layout)
     files = {"upload_survey": pr.save(survey, "upload", "upload_survey.json"),
              "agent_list": pr.save(agents, "upload", "agent_list.json")}
+    from .native import save_survey
+    files["upload_survey_ep"] = save_survey(survey, pr.path("upload", "upload_survey.ep"))
     return {"upload_questions": [f"page_{i}" for i in range(1, layout["n_pages"] + 1)],
             "respondents": len(layout["students"]), "files": files,
-            "note": "Each student gets a personal link, so every upload is tied to a student before the photo is read.",
+            "note": "This separate collection survey contains file uploads, not exam questions. "
+                    "Use one personal link, upload each numbered answer page to its matching field, "
+                    "and submit once after attaching all pages. Skip duplex spacers and question-only handouts.",
             "next_steps": ["bubblesheet deploy  (publishes on Expected Parrot; confirm with the instructor first)"]}, []
 
 
@@ -399,10 +423,16 @@ def cmd_deploy(a, pr):
     except BubbleError as e:
         warnings.append(f"survey deployed, but the personal links could not be exported: {e.message}. "
                         f"Retry with: bubblesheet deploy --uuid {uuid}")
+    printable = None
+    if links:
+        printable, print_warnings = _submission_sheets(pr, pr.meta.get("questions_on_sheet", "inline_blocks" in pr.layout()))
+        warnings.extend(print_warnings)
     return {"humanize_uuid": uuid, "links_file": links,
+            "printable": printable,
             "links_are_sensitive": "links.csv holds one personal link per student. Each link is a credential: "
                                    "send each student only their own, and do not paste the file's contents into chat.",
-            "next_steps": ["send each student their link from upload/links.csv",
+            "next_steps": ["print the Scan to complete PDF in printable.files.sheets; give each student their own pages" if printable
+                           else "export personal links and build-sheets --submit-qr before printing",
                            "after the exam: bubblesheet fetch, then bubblesheet read"]}, warnings
 
 
@@ -593,7 +623,7 @@ def cmd_setup(a, pr):
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
     run("build-sheets", cmd_build_sheets, paper=a.paper, no_handout=a.no_handout,
-        submit_qr=False, placement=a.placement, shuffle_questions=a.shuffle_questions,
+        submit_qr=False, duplex=a.duplex, placement=a.placement, shuffle_questions=a.shuffle_questions,
         shuffle_options=a.shuffle_options, sample=a.sample, seed=a.seed, no_randomization=a.no_randomization)
     if not a.no_upload_survey:
         run("build-upload-survey", cmd_build_upload_survey)
@@ -663,6 +693,10 @@ def build_parser():
         return sp
 
     def question_options(sp):
+        printing = sp.add_mutually_exclusive_group()
+        printing.add_argument("--duplex", action="store_true", default=None,
+                              help="Pad each student's odd page count with a non-upload spacer for two-sided printing.")
+        printing.add_argument("--simplex", dest="duplex", action="store_false", help="Print single-sided without spacers.")
         sp.add_argument("--shuffle-questions", "--randomize-questions", action="store_true",
                         help="Shuffle questions per student, keeping shared Instruction parts together.")
         sp.add_argument("--shuffle-options", "--randomize-options", action="store_true",

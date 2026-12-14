@@ -58,6 +58,139 @@ class PrintUploadTest(unittest.TestCase):
         self.command("build-sheets", "--include-questions", code=5)
         self.assertEqual(path.read_bytes(), original)
 
+    def test_native_exam_and_distinct_upload_survey(self):
+        from edsl import Survey
+        from bubblesheet import sheets
+        pr = self.project
+        build = sheets.build
+
+        def verify_source(*args, **kwargs):
+            self.assertEqual(len(Survey.load(str(pr.path("survey.ep"))).questions), 5)
+            return build(*args, **kwargs)
+
+        with patch.object(sheets, "build", side_effect=verify_source):
+            data = self.command("setup", "--survey", str(pr.path("survey.json")),
+                                "--roster", str(pr.path("roster.json")))
+        upload = Survey.load(data["steps"]["build-upload-survey"]["files"]["upload_survey_ep"])
+        self.assertEqual([q.question_type for q in upload.questions], ["file_upload"])
+        self.assertIn("submit once", upload.questions[0].question_text)
+
+    def test_duplex_student_boundaries(self):
+        from bubblesheet import sheets
+        pr = self.project
+        # Check odd and even page counts, personalized handouts, and unchanged IDs.
+        for count in (5, 60, 120):
+            self.survey(count)
+            single = self.command("build-sheets", "--simplex", "--shuffle-questions", "--seed", "42")
+            data = self.command("build-sheets", "--duplex")
+            self.assertEqual(single["form_id"], data["form_id"])
+            with pymupdf.open(data["files"]["sheets"]) as doc:
+                self.assertEqual(len(doc), data["pdf_pages"])
+                n = data["pages_per_student"]
+                stride = n + n % 2
+                for i, student in enumerate(self.students):
+                    self.assertEqual((i * stride) % 2, 0)
+                    self.assertIn(student["name"], doc[i * stride].get_text())
+                    if n % 2:
+                        self.assertIn("Do not upload", doc[i * stride + n].get_text())
+                        self.assertNotIn("Exam / page ID", doc[i * stride + n].get_text())
+            with pymupdf.open(data["files"]["handout"]) as doc:
+                starts = [page.number for page in doc if "Page 1\n" in page.get_text()]
+                self.assertEqual(len(starts), 2)
+                self.assertTrue(all(p % 2 == 0 for p in starts))
+            self.assertEqual(self.command("build-sheets")["duplex"], True)
+        self.assertFalse(self.command("build-sheets", "--simplex")["duplex"])
+
+    def test_variable_page_upload_fields(self):
+        from edsl import Survey, AgentList
+        survey, agents = humanize.build_upload_survey({
+            "n_pages": 3, "title": "Exam", "students": self.students,
+            "student_pages": {"01": 1, "02": 3}, "duplex": True})
+        restored = Survey.from_dict(survey)
+        self.assertEqual([q.question_name for q in restored.questions], ["answer_pages", "page_1", "page_2", "page_3"])
+        restored_agents = AgentList.from_dict(agents)
+        self.assertEqual([a.traits["answer_pages"] for a in restored_agents], [1, 3])
+        skip_rules = [r for r in restored.rule_collection if r.before_rule]
+        self.assertEqual(len(skip_rules), 2)
+        self.assertTrue(all(r.evaluate({"answer_pages": 1}) for r in skip_rules))
+        self.assertTrue(all(not r.evaluate({"answer_pages": 3}) for r in skip_rules))
+
+    def test_deploy_builds_submission_pdf(self):
+        pr = self.project
+        self.command("setup", "--survey", str(pr.path("survey.json")),
+                     "--roster", str(pr.path("roster.json")), "--duplex")
+
+        def export(uuid, path):
+            with path.open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=["student_id", "student_name", "url"])
+                writer.writeheader()
+                for s in self.students:
+                    writer.writerow({"student_id": s["id"], "student_name": s["name"],
+                                     "url": f"https://www.expectedparrot.com/respond/human-surveys/{uuid}?token={s['id']}"})
+            return str(path)
+
+        with patch.object(humanize, "deploy", return_value=("demo", {})), \
+                patch.object(humanize, "export_links", side_effect=export):
+            data = self.command("deploy")
+        with pymupdf.open(data["printable"]["files"]["sheets"]) as doc:
+            self.assertEqual(len(doc), 4)
+            for page in (doc[0], doc[2]):
+                self.assertIn("Scan to complete", page.get_text())
+                self.assertIn("Exam / page ID", page.get_text())
+                self.assertIn("submit once", page.get_text())
+                self.assertIn("all four corners and both codes", page.get_text())
+                self.assertIn("Duplex: flip on long edge; keep spacer pages.", page.get_text())
+                self.assertEqual(len(page.get_links()), 1)
+        data = self.command("read", data["printable"]["files"]["sheets"])
+        self.assertEqual(data["students_read"], 2)
+        self.assertFalse(data["students_missing_or_incomplete"])
+
+    def test_instructions_on_every_answer_page(self):
+        from bubblesheet import sheets
+        pr = self.project
+        self.survey(90)
+        for paper, placement in (("letter", "--no-questions"), ("a4", "--inline-bubbles")):
+            data = self.command("build-sheets", "--paper", paper, placement)
+            layout = pr.layout()
+            self.assertGreater(layout["n_pages"], 1)
+            output = pr.path("sheets", "instructions.pdf")
+            sheets.write_sheets(layout, output, links={s["id"]: "https://example.com/upload" for s in self.students})
+            with pymupdf.open(output) as doc:
+                for page in doc:
+                    text = page.get_text()
+                    self.assertIn("One photo per page", text)
+                    self.assertIn("page 1 to page_1, page 2 to page_2", text)
+                    self.assertIn("photograph each side separately", text)
+                    self.assertIn("Skip spacers and question-only handouts", text)
+                    self.assertIn(f"Attach all {layout['n_pages']} answer pages, then submit once", text)
+                    instructions = page.search_for("One photo per page")[0]
+                    self.assertLess(instructions.y1 * 25.4 / 72, sheets.GRID_TOP)
+                    for block in page.get_text("dict")["blocks"]:
+                        for line in block.get("lines", []):
+                            for span in line["spans"]:
+                                if "One photo per page" in span["text"]:
+                                    self.assertGreaterEqual(span["size"], 7)
+                    self.assertTrue(all(0 <= word[0] < word[2] <= page.rect.width and
+                                        0 <= word[1] < word[3] <= page.rect.height for word in page.get_text("words")))
+            with pymupdf.open(data["files"]["handout"]) as doc:
+                self.assertTrue(all("Do not upload this page" in page.get_text() for page in doc))
+
+    def test_nondefault_format_warning(self):
+        pr = self.project
+        survey = pr.save({"questions": [{"question_name": "why", "question_text": "Why?",
+                                         "question_type": "free_text"}]}, "writing.json")
+        output = StringIO()
+        with redirect_stdout(output):
+            code = cli.main(["import-survey", "--project", str(pr.root), "--survey", survey])
+        self.assertEqual(code, 0, output.getvalue())
+        self.assertIn("why (free_text)", " ".join(json.loads(output.getvalue())["warnings"]))
+
+    def test_guide_starts_with_real_exam(self):
+        guide = self.command("guide")["instructions"]
+        self.assertEqual(guide, self.command("guide", "--exam")["instructions"])
+        self.assertIn("Default: completed exams are uploaded", guide)
+        self.assertIn("Do not propose or run rehearsals", guide)
+
     def test_personal_links(self):
         pr = self.project
         self.command("build-sheets", "--sample", "4", "--shuffle-questions", "--shuffle-options", "--seed", "42")
@@ -80,7 +213,8 @@ class PrintUploadTest(unittest.TestCase):
                 self.assertEqual(len(doc), 2)
                 for i, page in enumerate(doc):
                     self.assertEqual([link["uri"] for link in page.get_links()], [urls[i]])
-                    self.assertIn("SCAN ME to submit", page.get_text())
+                    self.assertIn("Scan to complete", page.get_text())
+                    self.assertIn("Exam / page ID", page.get_text())
                     self.assertEqual("Prompt" in page.get_text(), flag == "--include-questions")
                     if flag == "--include-questions":
                         form = original["forms"][self.students[i]["id"]]
@@ -446,7 +580,8 @@ class PrintUploadTest(unittest.TestCase):
                 sid = student["id"]
                 sheet = doc[i]
                 self.assertIn(student["name"], book[i].get_text())
-                lines = book[i].get_text().splitlines()[2:]
+                lines = [line for line in book[i].get_text().splitlines()
+                         if "Question-only handout." not in line][2:]
                 expected[sid] = {}
                 for j, slot in enumerate(layout["slots"]):
                     stem = lines.pop(0)

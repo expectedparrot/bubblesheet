@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 from .envelope import BubbleError, EXIT_AUTH, EXIT_REMOTE, EXIT_VALIDATION
+from .forms import page_count
 
 
 def _edsl():
@@ -41,6 +42,13 @@ def build_upload_survey(layout):
     n = layout["n_pages"]
     questions = []
     variable = len(set(layout.get("student_pages", {}).values())) > 1
+    if variable:
+        questions.append(edsl.QuestionNumerical(
+            question_name="answer_pages",
+            question_text="How many numbered answer pages are in your exam? Use the 'page X of N' footer. "
+                          "Do not count duplex spacers or question-only handouts.",
+            min_value=1, max_value=n,
+        ))
     for page in range(1, n + 1):
         which = f"page {page} of {n}" if n > 1 else "your answer sheet"
         if variable:
@@ -48,11 +56,18 @@ def build_upload_survey(layout):
         questions.append(edsl.QuestionFileUpload(
             question_name=f"page_{page}",
             question_text=(f"Upload a photo of {which} for \"{layout['title']}\". Lay the sheet flat, "
-                           "keep all four black corner squares and the square code in the picture, and avoid "
-                           "glare and deep shadows. Then hand in the paper sheet as well."),
+                           "keep all four black corner squares and both codes in the picture, and avoid "
+                           "glare and deep shadows. Upload each numbered answer page to its matching field "
+                           "in this same survey, then submit once after all pages are attached. "
+                           "Do not upload duplex spacers or question-only handouts. Photograph both sides "
+                           "separately when both have answers. Then hand in the paper sheets as well."),
         ))
     survey = edsl.Survey(questions)
-    agents = edsl.AgentList([edsl.Agent(name=s["name"], traits={"student_id": s["id"], "student_name": s["name"]})
+    if variable:
+        for page in range(2, n + 1):
+            survey.add_skip_rule(f"page_{page}", "answer_pages < " + str(page))
+    agents = edsl.AgentList([edsl.Agent(name=s["name"], traits={"student_id": s["id"], "student_name": s["name"],
+                                                            "answer_pages": page_count(layout, s["id"])})
                              for s in layout["students"]])
     return survey.to_dict(), agents.to_dict()
 
@@ -103,7 +118,8 @@ def save_uploads(rows, uploads_dir):
         try:
             traits = dict(row["agent"].traits)
         except Exception:
-            traits = {}
+            agent = row.get("agent", {}) if hasattr(row, "get") else {}
+            traits = agent.get("traits", agent) if isinstance(agent, dict) else {}
         sid = str(traits.get("student_id", "")) or None
         for qname, value in answers.items():
             if not re.fullmatch(r"page_[1-9]\d*", str(qname)) or value is None:

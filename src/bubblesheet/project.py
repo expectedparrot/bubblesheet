@@ -2,11 +2,12 @@
 later session (or another agent) can pick up from whatever is on disk.
 
   project.json        title, paper, humanize details
-  survey.json         the EDSL survey being answered on paper
+  survey.ep           the native EDSL exam survey, saved before paper conversion
+  survey.json         paper rendering source with paper-specific settings
   roster.json         [{"id", "name"}]
   key.json            optional answer key
   sheets/             sheets.pdf, layout.json, questions.pdf
-  upload/             upload_survey.json, agent_list.json, links.csv (personal links: sensitive)
+  upload/             upload_survey.ep/json (file collection), agent_list.json, links.csv (sensitive)
   uploads/            photos fetched from the upload survey (or copied in by hand), manifest.json
   results/            raw.json, responses.csv, results.json, review.csv, missing.csv, problems.csv, ...
   corrections.json    instructor-confirmed answers for reviewed items
@@ -115,7 +116,7 @@ class Project:
     @staticmethod
     def _next(s):
         if not s["survey_imported"]:
-            return ["bubblesheet import-survey --survey SURVEY.json  (or: bubblesheet setup --survey ... --roster ...)"]
+            return ["Create survey.ep with EDSL, then bubblesheet import-survey --survey survey.ep"]
         if not s["roster_imported"]:
             return ["bubblesheet import-roster --roster ROSTER.json|csv"]
         if not s["sheets_built"] or s["sheets_out_of_date"]:
@@ -125,7 +126,7 @@ class Project:
             steps.append("optional: bubblesheet import-key --key KEY.json")
         if not s["read"]:
             if not s["upload_survey_built"]:
-                steps.append("bubblesheet build-upload-survey  (skip if sheets will be scanned instead)")
+                steps.append("bubblesheet build-upload-survey  (EP Humanize is the default collection route)")
             elif not s["upload_survey_deployed"]:
                 steps.append("bubblesheet deploy  (needs an Expected Parrot API key; ask the instructor first)")
             elif not s["photos_in_uploads"]:
@@ -133,7 +134,7 @@ class Project:
             if s["photos_in_uploads"]:
                 steps.append("bubblesheet read")
             else:
-                steps.append("or, with a scanner: bubblesheet read SCAN.pdf")
+                steps.append("only if local collection was requested: bubblesheet read SCAN.pdf")
         elif s.get("answers_needing_review"):
             steps.append("bubblesheet review  (confirm marks with correct and text with transcribe --text-file)")
         elif not s.get("written"):

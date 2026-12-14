@@ -55,6 +55,13 @@ def die(msg):
     raise BubbleError("VALIDATION_ERROR", msg, exit_code=5)
 
 
+def question_warnings(questions):
+    unusual = [f"{q['name']} ({q['type']})" for q in questions
+               if q["type"] not in {"multiple_choice", "checkbox"} or q.get("work_lines")]
+    return (["Non-default paper question formats: " + ", ".join(unusual) +
+             ". Review their printed instructions and grading requirements with the instructor."] if unusual else [])
+
+
 # ---------------------------------------------------------------- inputs
 def load_questions(data, legacy_rulers=False):
     raw = data["questions"] if isinstance(data, dict) else data
@@ -440,7 +447,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
     assignments = list(forms.values()) if forms else [questions]
     slots = []
     page, top = 1, GRID_TOP
-    bottom = page_h - MARGIN - MARKER - 4
+    bottom = page_h - MARGIN - MARKER - 4.0
     previous_section = None
     for number, entries in enumerate(zip(*assignments), 1):
         names = [e["question_name"] if forms else e["name"] for e in entries]
@@ -624,10 +631,8 @@ def draw_submit_qr(p, layout, url):
     """Keep the personal URL and its quiet zone outside the grading reader's crop."""
     x, y, size = layout["page_mm"][0] - 96, 9, 30
     p.cells(qr_matrix(url), x, y, size)
-    p.text(x + size / 2, 44, "SCAN ME to submit", size=9, bold=True, align="center")
+    p.text(x + size / 2, 44, "Scan to complete", size=9, bold=True, align="center")
     p.c.linkURL(url, (p.X(x-2), p.Y(45), p.X(x+size+2), p.Y(y-2)), relative=0)
-    qx, _, qs = layout["qr_mm"]
-    p.text(qx + qs / 2, 39, "Grading ID", size=8, gray=0.3, align="center")
 
 
 def draw_questions(p, layout):
@@ -790,6 +795,29 @@ def draw_inline(p, q, block, width):
             p.text(x + 5.5, y + 1.3 + j * 5, line, 11)
 
 
+def draw_submission_instructions(p, layout, page_questions, submit_url, x, width):
+    """Fit the student workflow in the existing header without moving response areas."""
+    count = layout["n_pages"]
+    marking = "Dark pencil or pen. Circles: one; squares: multiple."
+    if any(q["type"] == "plot" for q in page_questions):
+        marking = "Dark pencil or pen. Keep graphs clear of notes."
+    elif any(q["type"] == "digits" for q in page_questions):
+        marking = "Fill digit bubbles fully; small boxes are for planning."
+    elif any(q["type"] in fields.CAPTURE for q in page_questions):
+        marking = "Write inside the boxes in dark pencil or black pen."
+    elif any(q["type"] in series.TYPES | {"numerical"} for q in page_questions):
+        marking = "Dark pencil or pen. Mark one X on each ruler."
+    opening = ('Scan "Scan to complete" for your EP upload form.' if submit_url else
+               "DRAFT: personal submission QR added before printing.")
+    upload = ("Upload this page in the page_1 field." if count == 1 else
+              "Upload page 1 to page_1, page 2 to page_2, etc.")
+    lines = [marking, opening, "One photo per page. Include all four corners and both codes.", upload,
+             f"If asked for the answer-page count, enter {count}.",
+             f"Attach all {count} answer " + ("page" if count == 1 else "pages") + ", then submit once."]
+    for i, line in enumerate(lines):
+        p.text(x, 28 + i * 3.2, line, size=8, max_w=width)
+
+
 def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=False):
     W, H = layout["page_mm"]
     title, survey_id = layout["title"], layout["survey_id"]
@@ -798,41 +826,17 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
         p.cells(marker_matrix(int(mid)), x, y, MARKER)
     qx, qy, qs = layout["qr_mm"]
     p.cells(qr_matrix(f"BS1|{survey_id}|{student['id']}|{page_no}"), qx, qy, qs)
+    p.text(qx + qs / 2, 39, "Exam / page ID", size=8, gray=0.3, align="center")
 
     tx = MARGIN + MARKER + 6
     room = (W - 96 if submit_url else qx) - tx - 5
-    p.text(tx, 17, student["name"], size=16, bold=True, max_w=room)
-    p.text(tx, 23.5, f"ID {student['id']}", size=10, max_w=room)
-    p.text(tx, 29.5, title, size=10, gray=0.25, max_w=room)
+    p.text(tx, 14, student["name"], size=16, bold=True, max_w=room)
+    p.text(tx, 19, f"ID {student['id']}", size=10, max_w=room)
+    p.text(tx, 24, title, size=10, gray=0.25, max_w=room)
     page_questions = list(on_page(layout["questions"], page_no))
-    has_ruler = any(q["type"] in series.TYPES | {"numerical"} for q in page_questions)
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
-    if any(q["type"] == "plot" for q in page_questions):
-        p.text(tx, 37, "Use dark pencil or black pen. Keep the graph clear of notes.", size=8, max_w=room)
-        p.text(tx, 42.5, "Erase changes fully. Submit every page.", size=8, max_w=room)
-    elif any(q["type"] == "digits" for q in page_questions):
-        p.text(tx, 37, "Fill the digit bubbles completely. Use dark pencil or black pen.", size=8, max_w=room)
-        p.text(tx, 42.5, "The small boxes are for planning. Only bubbles are read.", size=8, max_w=room)
-    elif any(q["type"] in fields.CAPTURE for q in page_questions):
-        p.text(tx, 37, "Write inside the boxes in dark pencil or black pen.", size=8, max_w=room)
-        p.text(tx, 42.5, "Submit every numbered page, including continuations.", size=8, max_w=room)
-    elif has_ruler:
-        p.text(tx, 37, "Use dark pencil or black pen. Mark one X on each ruler.", size=8, max_w=room)
-        p.text(tx, 42.5, "Fill bubbles completely for multiple-choice questions.", size=8, max_w=room)
-    elif submit_url:
-        p.text(tx, 37, "Fill marks completely with dark pencil or black pen.", size=8, max_w=room)
-        p.text(tx, 42.5, "Circles: choose one. Squares: choose all that apply.", size=8, max_w=room)
-    else:
-        p.text(tx, 37, "Fill each bubble completely with dark pencil or black pen. Erase changes fully.",
-               size=8, max_w=W - 2 * tx)
-        y = 42.5
-        p.bubble(tx + 2.5, y - 1, False)
-        p.text(tx + 6.5, y, "choose one", size=8)
-        p.bubble(tx + 30, y - 1, True)
-        p.text(tx + 34, y, "choose all that apply", size=8)
-        p.bubble(tx + 71, y - 1, False, filled=True)
-        p.text(tx + 75, y, "a correctly filled bubble", size=8)
+    draw_submission_instructions(p, layout, page_questions, submit_url, tx, room)
 
     c.setFillGray(0)
     for m in layout["align_marks"]:
@@ -849,24 +853,47 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
 
     if include_questions and "inline_blocks" not in layout:
         draw_questions(p, layout)
-    p.text(W / 2, H - MARGIN - 4, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
+    p.text(W / 2, H - 18, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
            size=7, gray=0.35, align="center", max_w=W - 2 * (MARGIN + MARKER + 6))
-    p.text(W / 2, H - MARGIN - 0.5, "Do not write on the black squares or the code.",
-           size=7, gray=0.35, align="center")
+    footer_lines = [
+        "Photos: flat, good light, no glare. For double-sided answers, photograph each side separately.",
+        "Skip spacers and question-only handouts. Exam / page ID is for grading. Keep your link private.",
+        "Print at 100% actual size. " + ("Duplex: flip on long edge; keep spacer pages." if layout.get("duplex")
+                                      else "Print single-sided.") + " Hand in papers as directed.",
+    ]
+    for i, line in enumerate(footer_lines):
+        p.text(W / 2, H - 14.5 + i * 3.5, line, size=7.5, align="center", max_w=W - 56)
     c.showPage()
 
 
-def write_sheets(layout, path, include_questions=False, links=None):
+def draw_spacer(c, height):
+    Page(c, height).text(20, 25, "Intentionally blank - duplex spacer. Do not upload.", size=10, gray=0.5)
+    c.showPage()
+
+
+def print_counts(layout, duplex=False):
+    counts = [page_count(layout, s["id"]) for s in layout["students"]]
+    spacers = sum(n % 2 for n in counts) if duplex else 0
+    pages = sum(counts) + spacers
+    return {"answer_pages": sum(counts), "spacer_pages": spacers, "pdf_pages": pages,
+            "sheets_to_print": pages // 2 if duplex else pages, "duplex": duplex}
+
+
+def write_sheets(layout, path, include_questions=False, links=None, duplex=None):
     """Only replace the PDF after all pages render successfully."""
+    duplex = layout.get("duplex", False) if duplex is None else duplex
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         target = Path(tmp) / path.name
         c = canvas.Canvas(str(target), pagesize=letter if layout["paper"] == "letter" else A4)
         c.setTitle(layout["title"])
         for student in layout["students"]:
-            form = dict(layout, questions=printed_questions(layout, student["id"]), n_pages=page_count(layout, student["id"]))
+            form = dict(layout, questions=printed_questions(layout, student["id"]),
+                        n_pages=page_count(layout, student["id"]), duplex=duplex)
             for page_no in range(1, form["n_pages"] + 1):
                 draw_sheet(c, form, student, page_no, links[student["id"]] if links else None,
                            include_questions)
+            if duplex and form["n_pages"] % 2:
+                draw_spacer(c, layout["page_mm"][1])
         c.save()
         target.chmod(0o600)
         target.replace(path)
@@ -885,6 +912,9 @@ def draw_handout(path, layout, pagesize):
         if student:
             label = f"{student['name']}   /   ID {student['id']}   /   Form {layout['survey_id']}   /   Page {page}"
             Page(c, Hpt / mm).text(20, 13, label, size=9, bold=True, max_w=width / mm)
+        Page(c, Hpt / mm).text(20, Hpt / mm - 10,
+                              "Question-only handout. Mark and upload your answer sheet instead. Do not upload this page.",
+                              size=8, max_w=width / mm)
 
     def line(s, font, size, indent=0.0, gap=1.25):
         nonlocal y
@@ -925,12 +955,14 @@ def draw_handout(path, layout, pagesize):
             for label, opt in zip(q["labels"], choice_text(q)):
                 line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
         c.showPage()
+        if layout.get("duplex") and page % 2:
+            draw_spacer(c, Hpt / mm)
     c.save()
 
 
 # ---------------------------------------------------------------- build
 def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None,
-          inline_bubbles=None, legacy_rulers=False):
+          inline_bubbles=None, legacy_rulers=False, duplex=False):
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
     questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
@@ -979,6 +1011,8 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         version = 8
     layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
+    if duplex:
+        layout["duplex"] = True
     write_sheets(layout, out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
     files = {"sheets": str(out / "sheets.pdf"), "layout": str(out / "layout.json")}
@@ -990,5 +1024,5 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
             "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
             "writing_lines": writing, "work_lines": work, "student_pages": layout.get("student_pages"),
-            "pages_per_student": layout["n_pages"], "sheets_to_print": sum(page_count(layout, s["id"]) for s in students),
+            "pages_per_student": layout["n_pages"], **print_counts(layout, duplex),
             "skipped_questions": skipped, "files": files}

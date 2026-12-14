@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 260" role="img" aria-labelledby="title desc">
   <title id="title">From questions to grades</title>
-  <desc id="desc">Your agent builds personalized paper exams. Collect the pages by scanner or phone upload. BubbleSheet reads and grades the marks, you review flagged answers, and the agent shows you the gradebook.</desc>
+  <desc id="desc">Your agent builds personalized paper exams. Save survey.ep first. Collect the pages through EP Humanize by default; local scans are available by request. BubbleSheet reads and grades the marks, you review flagged answers, and the agent shows you the gradebook.</desc>
   <defs>
     <marker id="arrow" markerHeight="8" markerWidth="8" orient="auto" refX="6" refY="4">
       <path fill="#456579" d="M0 0 7 4 0 8Z"/>
@@ -42,16 +42,16 @@
   <g class="heading">
     <text x="95" y="135">Prepare</text>
     <text x="288" y="135">Print</text>
-    <text x="493" y="52">Local scan</text>
-    <text x="493" y="182">Phone upload</text>
+    <text x="493" y="52">EP Humanize</text>
+    <text x="493" y="182">Local scan</text>
     <text x="699" y="135">Grade &amp; review</text>
     <text x="888" y="135">Export</text>
   </g>
   <g class="body">
-    <text x="95" y="161">Questions, roster</text><text x="95" y="182">and answer key</text>
-    <text x="288" y="161">A named sheet</text><text x="288" y="182">for each student</text>
-    <text x="493" y="77">PDF or photos</text><text x="493" y="97">on your computer</text>
-    <text x="493" y="207">Personal link via</text><text x="493" y="227">Expected Parrot</text>
+    <text x="95" y="161">survey.ep, roster</text><text x="95" y="182">and answer key</text>
+    <text x="288" y="161">A distinct packet</text><text x="288" y="182">for each student</text>
+    <text x="493" y="77">Default: one link</text><text x="493" y="97">All answer pages</text>
+    <text x="493" y="207">By request</text><text x="493" y="227">PDF or photos</text>
     <text x="699" y="161">You decide which</text><text x="699" y="182">marks to accept</text>
     <text x="888" y="161">Student scores</text><text x="888" y="182">and item results</text>
   </g>

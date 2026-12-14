@@ -32,8 +32,8 @@ footer{margin-top:16px;font-size:15px}
 <main>
 <header><img src="docs/logo.png" alt="Expected Parrot filling in a quiz"><div>BubbleSheet<small>Created by <a href="https://www.expectedparrot.com/">Expected Parrot</a></small></div></header>
 <h1>Grade your first paper quiz</h1>
-<p>Copy this prompt into your coding agent from any working folder. Your agent will install BubbleSheet, show you three personalized quizzes, and guide you through grading a simulated scan.</p>
-<p>BubbleSheet includes EDSL. You can grade scans locally or collect photos through <strong>Expected Parrot Humanize</strong>. The practice run works without a printer, class list, or Expected Parrot account.</p>
+<p>Copy this prompt into your coding agent from any working folder. Your agent will install BubbleSheet, save your exam as survey.ep, and build a paper draft for feedback. Completed exams are collected through EP Humanize by default.</p>
+<p>BubbleSheet includes EDSL. Collect completed exams through <strong>Expected Parrot Humanize</strong> by default. Use named students or anonymous packets with distinct sheet IDs. Local scan collection is also available when requested.</p>
 <section>
 <div class="row"><h2>Give this to your agent</h2><button type="button" id="copy">Copy prompt</button></div>
 <p id="status" role="status" aria-live="polite"></p>
@@ -42,11 +42,12 @@ footer{margin-top:16px;font-size:15px}
 Verify that the included EDSL CLI works by running "ep --help" in that environment.
 
 Run "bubblesheet guide" and follow its instructions using the installed CLI.
-Show me the sample quiz, simulate a scan, and walk me through grading it.
-Explain one step at a time and wait for my decisions. Keep the demo local.
-Use only fictional data. Don't publish anything or ask for an API key.</pre>
+Build my exam from survey.ep and show me the PDF for feedback.
+Ask about inline bubbles versus a separate answer sheet, and duplex printing.
+Use EP Humanize for collection and Scan to complete codes on the final PDF.
+Do not start with a rehearsal or simulation.</pre>
 </section>
-<figure><a href="docs/practice.png"><img src="docs/practice.png" alt="Three personalized quizzes, a simulated scan with a flagged blank, and the gradebook after review."></a></figure>
+<figure><img src="docs/workflow.svg" alt="Save survey.ep, print the exam, collect pages through EP Humanize, then review and grade."></figure>
 <footer><a href="example/quickstart/sample.pdf">Preview the quiz PDF</a> &nbsp; · &nbsp; <a href="README.md">Read the full instructions</a></footer>
 </main>
 <script>

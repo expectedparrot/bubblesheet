@@ -87,7 +87,7 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
     for si, s in enumerate(students):
         first = offset
         n_pages = page_count(layout, s["id"])
-        offset += n_pages
+        offset += n_pages + (n_pages % 2 if layout.get("duplex") else 0)
         if s["id"] in absent:
             continue
         truth[s["id"]] = {}

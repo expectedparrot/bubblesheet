@@ -3,15 +3,13 @@
 # BubbleSheet
 
 **Created by [Expected Parrot](https://www.expectedparrot.com/)**<br>
-Turn an EDSL survey into personalized paper exams. Scan the completed exams yourself or give each student a [personal link to a live survey](#two-ways-to-collect-answers). Students open the link on their phones and upload a photo of each completed page. BubbleSheet grades the answers locally, and your coding agent shows you any marks that need your judgment.
+Turn an EDSL survey into personalized paper exams. By default, collect completed exams through an [EP Humanize upload job](#two-ways-to-collect-answers). Students open the link on their phones and upload a photo of each completed page. BubbleSheet grades the answers locally, and your coding agent shows you any marks that need your judgment.
 
-![The practice run starts with three personalized quizzes. BubbleSheet flags a blank on a simulated scan. After you confirm the blank, the gradebook shows scores of 1/5, 2/5 and 4/5.](docs/practice.png)
-
-[All 19 question types](#question-gallery) · [Fun ideas for class](#fun-ideas-for-class) · [Sample with inline bubbles](example/quickstart/inline.pdf) · [Sample with an answer grid](example/quickstart/sample.pdf) · [Guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
+[All 19 question types](#question-gallery) · [Fun ideas for class](#fun-ideas-for-class) · [Sample with inline bubbles](example/quickstart/inline.pdf) · [Sample with an answer grid](example/quickstart/sample.pdf) · [Exam guide](skills/bubblesheet/SKILL.md) · [Command reference](docs/cli.md)
 
 ## Start with your coding agent
 
-Open your coding agent in any folder where you want to keep the practice exam. Use an agent that can run commands, such as Codex or Claude Code.
+Open your coding agent in any folder where you want to keep the exam. Use an agent that can run commands, such as Codex or Claude Code.
 
 **Click the copy icon** on the block below, paste it into your agent's chat, and press Enter. The agent installs BubbleSheet directly from GitHub. **EDSL installs automatically** in the same environment. You don't need to download a ZIP, clone a repository, or run a terminal command.
 
@@ -21,20 +19,23 @@ Use uv or pip in an isolated Python 3.12 environment to install
 Verify that the included EDSL CLI works by running "ep --help" in that environment.
 
 Run "bubblesheet guide" and follow its instructions using the installed CLI.
-Show me the sample quiz, simulate a scan, and walk me through grading it.
-Explain one step at a time and wait for my decisions. Keep the demo local.
-Use only fictional data. Don't publish anything or ask for an API key.
+Help me build my exam: save survey.ep first, then show me the paper draft for feedback.
+For a multi-page exam, ask about inline bubbles versus a separate answer sheet.
+Ask about duplex printing. Use EP Humanize to collect completed exams, and print
+Scan to complete links on the final PDFs. Do not start with a rehearsal or simulation.
 ```
 
-**What you'll see** — Three fictional students each get five questions from a pool of ten. Your agent shows you the PDF, grades a simulated scan, and brings you a close-up of a blank answer. You can confirm the blank and see the gradebook update. You don't need a printer, student records, or an Expected Parrot account for the tour.
+**What you'll see** — Your exam saved as `survey.ep`, a paper draft to review, and a separate
+`upload/upload_survey.ep` containing file-upload questions. After feedback and authorized
+deployment, the printable PDF includes a **Scan to complete** QR and a distinct **Exam / page ID** code.
 
 ## How it works
 
-![The agent turns questions, a class list, and a key into personalized PDFs. Completed sheets arrive by scanner or optional phone upload. BubbleSheet grades them, you review uncertain marks, and the agent shows you the results.](docs/workflow.svg)
+![The agent turns questions, a class list, and a key into personalized PDFs. Completed sheets arrive through EP Humanize by default. BubbleSheet grades them, you review uncertain marks, and the agent shows you the results.](docs/workflow.svg)
 
-**Before class**, give your agent a question document, a class list, and an answer key. It can turn your questions into an EDSL survey, the structured file BubbleSheet uses to build the exam. You can also start with an existing survey or ask the agent to draft questions. Check the wording and key before you print.
+**Before class**, give your agent a question document, a class list, and an answer key. It saves your questions as a native EDSL `survey.ep` before building the paper exam. You can also start with an existing survey or ask the agent to draft questions. Check the wording and key before you print.
 
-**In class**, give each student the pages bearing their name and ID. Print single-sided at **100% actual size**. Students fill circles for single answers and squares for questions with multiple answers. Use dark pencil or black pen.
+**In class**, give each student the pages bearing their name and ID. Print at **100% actual size**. For duplex, build with `--duplex` and flip on the long edge; spacer pages keep students on separate physical sheets. Students fill circles for single answers and squares for questions with multiple answers. Use dark pencil or black pen.
 
 **After class**, ask your agent to download the photos students submitted through the survey, or give it a PDF of the scanned exams in any order. BubbleSheet uses the corner squares to straighten each image and the grading code to identify the student, form, and page. It reads the marks and applies the key. Your agent shows you missing pages, rejected images, and any marks that need review.
 
@@ -51,7 +52,6 @@ Use only fictional data. Don't publish anything or ask for an API key.
 | An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
 | Different versions | “Give each student 20 of my 40 questions. Shuffle both the questions and the choices.” |
 | Phone submissions | “Create a live survey where students can upload photos of their exams. Print each student's personal link as a QR code on their paper.” |
-| A practice run | “Simulate phone photos, show me one flagged answer, and explain what happens if I leave it blank.” |
 | A revised key | “I found an error in the answer key. Update it and regrade the saved readings.” |
 
 ## Question gallery
@@ -125,7 +125,7 @@ For class discussion, show aggregate results and keep names and individual answe
 
 ### Try the included examples
 
-Ask your coding agent to run any of these demos in a fresh folder. The examples are included with the CLI. For your own exam, ask the agent to check the PDF and flag missing keys before you print. If a question type is unsupported, the importer stops and names the affected questions.
+These examples are available when you explicitly request a demo in a fresh folder. The examples are included with the CLI. For your own exam, ask the agent to check the PDF and flag missing keys before you print. If a question type is unsupported, the importer stops and names the affected questions.
 
 | Ask for | Command | What to look for |
 |---|---|---|
@@ -143,9 +143,9 @@ You can [add space for calculations](docs/paper-options.md#show-your-work) below
 
 Supply your own transcripts or ask for [model transcription and grading](docs/cli.md#written-answers). Check the text against the scan before grading. Transcription sends selected crops through Expected Parrot. Rubric grading sends the prompt, rubric and transcript or drawing. Student work can contain identifying details. Approve each use before sending it, and review draft grades separately from answer-key scores.
 
-### Try the exam before you print
+### Optional pilots, only when requested
 
-Ask your agent to **“Plan a pilot with three fictional students per model. Show me the call count before running it.”** The optional [EDSL pilot](docs/preflight.md) tries every question in the pool. It highlights common wrong answers, possible wording problems and disagreements with your key. A live pilot sends exam material and fictional profiles through Expected Parrot and may incur model charges. The key and student records stay local.
+A pilot is not part of the default exam workflow. If explicitly requested, the [EDSL pilot](docs/preflight.md) tries every question in the pool. It highlights common wrong answers, possible wording problems and disagreements with your key. A live pilot sends exam material and fictional profiles through Expected Parrot and may incur model charges. The key and student records stay local.
 
 After scanning, ask **“Compare the class with the pilot, question by question.”** If only 12 of 30 students got a question and 10 answered, the report shows **10 / 12 answered**. The other 18 never received it. Different versions may have different difficulty.
 
@@ -159,8 +159,10 @@ Keep the original PDFs and the entire exam folder together. The saved layout rec
 
 ### Two ways to collect answers
 
-- **Local scans and photos.** Give your agent a PDF or a folder of images. Scan at 200–300 dpi or photograph the sheet flat in good light. Include all four corner squares and the codes. BubbleSheet can grade these files locally without an API key.
-- **Students submit by phone.** Your agent can create a live survey with a personal link for each student. Share each link privately or print it as a **SCAN ME to submit** QR code on the student's exam. Students open the link or scan the larger code with their phone, upload one full-page photo per completed sheet, and submit the survey. The smaller code identifies the page for grading.
+- **Default: students submit through EP Humanize.** Deploy the separate collection survey, then print the returned PDF with each student's personal **Scan to complete** QR. Each student opens their link once, uploads one photo per numbered answer page into its matching field, and submits once after attaching all pages. Photograph both sides separately when both have answers. Skip duplex spacers and question-only handouts. The separate **Exam / page ID** QR identifies the form, student, and page for grading.
+- **Local collection, when requested.** Give your agent a PDF or folder of images. Scan at 200–300 dpi or photograph each answer page flat in good light, with all four corner markers and codes visible. Read all pages together; BubbleSheet identifies them in any order.
+
+For a multi-page exam, choose bubbles beside each question or a separate answer grid. A separate grid often needs just one upload; the actual page count depends on the exam. Special response formats, including written answers, currently require inline pages. BubbleSheet warns about non-default question formats.
 
 **Humanize** is Expected Parrot's service for hosting live surveys and collecting responses. With your approval, your agent publishes the upload survey and class roster to Expected Parrot. Expected Parrot receives the photos, and your agent downloads them for local grading.
 
@@ -182,4 +184,4 @@ When the reader flags a blank, faint mark, or multiple answers, your agent shows
 
 To pick up later, open the same folder and tell your agent, **“Check the status of my exam and show me what still needs review.”** Use a fresh folder for the next exam.
 
-For manual installation, input formats, commands, and troubleshooting, see the [command reference](docs/cli.md). The [agent instructions](skills/bubblesheet/SKILL.md) explain how to run a real exam after the tour.
+For manual installation, input formats, commands, and troubleshooting, see the [command reference](docs/cli.md). The [agent instructions](skills/bubblesheet/SKILL.md) describe the default exam workflow.

@@ -5,8 +5,13 @@ description: Run a paper multiple-choice exam from an EDSL survey with the bubbl
 
 # Bubble-sheet exams with the `bubblesheet` CLI
 
-For an interactive practice exam run `bubblesheet guide` and follow the instructions
-using only the included fictional data.
+`bubblesheet guide` starts the real exam workflow. Build the requested exam and get feedback.
+Do not propose or run rehearsals, simulations, or model pilots unless the user explicitly asks.
+
+**Default: completed exams are uploaded through an Expected Parrot Humanize job.**
+Use local collection only when the instructor explicitly chooses it. Save the exam as
+`survey.ep` before converting it to paper. The separate Humanize collection survey is
+`upload/upload_survey.ep`: it contains file-upload fields, not the exam questions.
 
 You are guiding an instructor through a paper exam whose questions are an EDSL survey. The
 `bubblesheet` CLI does all the exact work (laying out sheets, reading marks, grading). Your job is to
@@ -22,8 +27,9 @@ prepare its inputs, run it, explain what came back, and bring the instructor eve
 3. **Stop on mismatches.** If a command warns that the form changed, the roster changed after sheets were
    built, or key entries do not match the survey, tell the instructor before doing anything else. Printed
    sheets can only be read with the `sheets/layout.json` from the same build.
-4. **Ask before anything leaves the machine.** `deploy` publishes a survey on Expected Parrot and creates
-   personal links; `fetch` downloads student photos. Confirm with the instructor first.
+4. **Use EP Humanize by default.** Prepare and review the PDF and collection survey, then deploy when
+   authorized. Existing authorization covers deployment and fetching; do not repeatedly ask permission.
+   If deployment is not yet authorized, ask only after the concrete exam and collection survey are ready.
 5. **Personal links are credentials.** `upload/links.csv` has one link per student. Never print its
    contents or paste links into chat; tell the instructor where the file is.
 6. **Report scores as provisional** while any answer still needs review or any student is missing.
@@ -45,7 +51,7 @@ Every command prints one JSON envelope on stdout and nothing else:
 
 ## Multi-part problems and exact answers
 
-Use `demo --problem-set --project NEW_FOLDER` for an example of all five features. Pass a JSON map by original question name with `--paper-options FILE` during setup or survey import. Leave placement flags off.
+Pass a JSON map by original question name with `--paper-options FILE` during setup or survey import. Leave placement flags off.
 
 - Use a shared EDSL `Instruction` for a passage, then `ChangeInstruction(drop=["case"])` to end its scope. Inspect the import receipt. Sampling counts questions and keeps each section intact.
 - On a matrix set `{"format":"matching"}` to require unique columns. Give a key mapping each row to a distinct original option.
@@ -55,7 +61,7 @@ Use `demo --problem-set --project NEW_FOLDER` for an example of all five feature
 
 ## Additional paper types
 
-Use `demo --all-types --project NEW_FOLDER` for a worked example. Inspect the saved survey, key and rubric. Omit placement flags for automatic inline layout. Check all student page counts. Unsupported questions stop import.
+Inspect the saved survey, key and rubric. Omit placement flags for automatic inline layout. Check all student page counts. Unsupported questions stop import.
 
 - Matrix keys and corrections map each row to an original option. Rank keys and corrections are ordered option arrays. A rank key can also use `{"order":["X","Y","Z"],"scoring":"pairs"}`. Review repeated ranks or items. Yes/no, Likert and linear scales preserve order. Top K requires exactly K choices.
 - Use `--lines FILE` for list lengths. Import structured transcripts with `transcribe --text-file` as a JSON array for a list, a JSON object for a dictionary, or plain text for an Other write-in. Check both marks and text. Omit list, dictionary, free text and diagram questions from the objective key.
@@ -66,27 +72,46 @@ Use `demo --all-types --project NEW_FOLDER` for a worked example. Inspect the sa
 
 Gather three things from the instructor:
 
-- **Survey**: an EDSL survey as JSON (`Survey.to_dict()`), or its Expected Parrot UUID (`--coop`).
-  If they only have questions in a document, build the survey with EDSL first. Use
+- **Survey**: always author and save an EDSL `survey.ep` first, then reopen it to check wording and choices.
+  Existing JSON and Expected Parrot UUIDs (`--coop`) remain importable; import saves a native `survey.ep` before printing.
+  If they only have questions in a document, build and save the survey with EDSL first. Use
   `QuestionMultipleChoice` for choose-one, `QuestionCheckBox` for choose-all-that-apply, and a
   multiple-choice question with options `["True", "False"]` for true/false. Give every question a unique
   `question_name`. Use bounded `QuestionNumerical` for rulers and `QuestionFreeText` for writing.
 - **Roster**: JSON `[{"id": "1001", "name": "..."}]` or a CSV with `id,name` columns.
+  For anonymous packets, use distinct IDs such as S1, S2, S3 and labels such as Sheet 1.
+  Do not invent student identities. The Humanize link identifies the packet, not a known person.
 - **Answer key** (optional, can be added later): JSON `{"question_name": "option text"}`, with a list of
   option texts for checkbox questions. Letters (`"B"`, `["A","C"]`) also work.
 
 Then:
 
-    bubblesheet setup --project exams/unit3 --survey survey.json --roster roster.csv --key key.json --title "Unit 3 Quiz"
+    bubblesheet setup --project exams/unit3 --survey survey.ep --roster roster.csv --key key.json --title "Unit 3 Quiz"
 
-Add `--no-upload-survey` if sheets will be scanned, `--paper a4` outside North America. `setup` is the
+Use `--no-upload-survey` only for explicitly requested local collection. Use `--paper a4` outside North America. `setup` is the
 same as running `import-survey`, `import-roster`, `import-key`, `build-sheets`, `build-upload-survey`
 one by one; use the single commands to change one thing later (then rebuild what `status` says is out of date).
 
+Show the draft PDF with an accessible file link or file presentation and get feedback on wording,
+layout, and answer placement before deployment. Do not claim the user has seen a file merely
+because it exists on disk. Follow their latest requested changes; a request to add a rubric or
+change answer space is not a request to run a simulation or generate fake submissions.
+For a multi-page exam, ask whether they want **bubbles in situ beside the questions**
+(`--inline-bubbles`) or **a separate scannable answer sheet** (`--no-questions`).
+This is the student answer sheet, not the instructor's correct-answer key. Keep the key private.
+A separate grid often fits on one page; check the actual page count instead of promising one scan.
+Writing, diagrams, rulers, and other special formats currently require inline pages; explain that
+constraint if it applies. Relay every non-default question-format warning and unsupported-type error.
+
+Ask about single-sided versus duplex printing if not specified. With duplex, pass `--duplex`;
+BubbleSheet inserts a spacer after each student's odd final page so the next student starts on a
+fresh sheet. Spacers are not answer pages or upload fields. Use `--simplex` to switch back.
+
 Tell the instructor:
 
-- Print `sheets/sheets.pdf` single-sided at 100% scale (actual size, never fit-to-page). Each sheet has
-  a student's name on it and must go to that student.
+- Review `sheets/sheets.pdf` as the draft. After deployment, print the returned submission PDF
+  at 100% scale (actual size, never fit-to-page); duplex uses long-edge flipping. Each student
+  receives only the pages with their name and ID.
 - The default `--no-questions` layout keeps questions in `sheets/questions.pdf`.
   Use `--no-handout` to skip generating that booklet. For a short quiz, add
   `--include-questions` to `setup` or `build-sheets` to print the questions below the grid.
@@ -95,10 +120,8 @@ Tell the instructor:
   Keep the original layout once sheets have been printed or deployed. Switching
   between inline bubbles and a grid changes the form ID.
 - Circles are choose-one, squares are choose-all-that-apply.
-- Suggest `bubblesheet simulate --project DIR --phone` if they want to see the reader tested on fake
-  photos first. `silent_errors` in its result must be 0.
 
-### Optional EDSL pilot
+### Only when explicitly requested: EDSL pilot
 
 Accept a native Survey `.ep` file or survey JSON. A roster is optional for `import-survey`, `import-key` and `preflight`. Run `preflight --project DIR --model NAME --respondents 3 --plan` to preview the number of model calls. Confirm authorization to send exam content and fictional traits and incur model costs before removing `--plan`. Repeat `--model` for comparisons. Never use real students as pilot profiles. The answer key stays local. Show `preflight/report.html`, discuss possible wording and key issues, and let the instructor decide any changes. Model scores may differ from class performance.
 
@@ -116,7 +139,7 @@ Wait for a rubric and approval to send each question, rubric and transcript for 
 
 Use EDSL `QuestionNumerical` with finite `min_value` and `max_value`. New rulers accept an X anywhere by default. Pass a separate JSON file with `--rulers FILE` to `setup` or `import-survey` for options by question name. For example, `{"percent": {"ruler_ticks": false, "ruler_decimals": 1}, "year": {"ruler_mode": "snap", "ruler_step": 1}}` gives an endpoint-only percentage line and a year ruler that snaps to ticks. Check the PDF before printing. Scan every page in grayscale.
 
-For continuous measurement, discuss rounding and inclusive tolerance with the instructor before grading. Rounding precedes grading. Keep `raw_measurements` in `results/results.json` for comparison. Confirm ambiguous marks with the instructor. Use the confirmed number for `correct --answer`, a tick value for snapped questions, or `-` for a blank. Use `bubblesheet demo --numerical --project NEW_FOLDER` for practice.
+For continuous measurement, discuss rounding and inclusive tolerance with the instructor before grading. Rounding precedes grading. Keep `raw_measurements` in `results/results.json` for comparison. Confirm ambiguous marks with the instructor. Use the confirmed number for `correct --answer`, a tick value for snapped questions, or `-` for a blank.
 
 ### Personalized versions
 
@@ -134,7 +157,7 @@ original option labels.
 
 ## Stage 2: collect the sheets
 
-**Phone upload (EDSL humanize).** After the instructor agrees:
+**Default: EP Humanize upload job.** Once deployment is authorized:
 
     bubblesheet deploy --project exams/unit3
 
@@ -143,11 +166,28 @@ each student has a personal link and every upload is tied to a student. It needs
 Links are written to `upload/links.csv`; the instructor sends each student their own.
 Students photograph the sheet lying flat with all four corner squares in the picture, then hand in the paper too.
 
-If personal QR codes are requested, run `bubblesheet build-sheets --project exams/unit3 --submit-qr`
-after deploying. Use `--no-questions` for `sheets/sheets-submit.pdf` or `--include-questions`
-for `sheets/quiz-submit.pdf`. For an inline exam, omit the placement flags to keep the
-inline layout in `sheets/quiz-submit.pdf`. Keep these PDFs private just like `upload/links.csv`. Students scan
-**SCAN ME to submit** and keep both codes and all four corners visible in the photo.
+Deployment automatically writes the final private PDF with two distinct codes:
+
+- **Scan to complete** opens that student's personal Humanize submission link.
+- **Exam / page ID** is a machine-readable barcode (QR) encoding the form, student, and page.
+  It identifies the paper for grading; it is not a submission link.
+
+Print the PDF in `data.printable.files.sheets`. To reprint it, use
+`bubblesheet build-sheets --project exams/unit3 --submit-qr`; preserve the chosen placement.
+Keep these PDFs private like `upload/links.csv`. The draft PDF has no working submission link.
+Every answer page prints the submission steps, its packet's answer-page count, photo guidance,
+which pages to skip, and the print settings. Verify those directions in the PDF itself;
+students should not need the agent's chat to complete the submission. Question-only handouts
+and duplex spacers are labeled not to upload. The directions use the existing header and footer
+space so response coordinates and page counts stay unchanged.
+
+**Multi-page submissions:** open the personal link once, photograph each numbered answer page
+separately, attach page 1 in `page_1`, page 2 in `page_2`, and so on, then submit the survey once
+after all pages are attached. Photograph both sides separately if both contain answers. Do not
+submit a separate survey response per page. Skip duplex spacers and question-only handouts.
+For versions with different page counts, students first enter the count from their page footer; the collection survey skips fields beyond that count.
+Keep all four corner markers and both codes visible. With a one-page separate answer grid,
+upload only that answer page. Missing or unreadable pages remain incomplete until replaced.
 
 After the exam:
 
@@ -155,7 +195,7 @@ After the exam:
 
 `data.students_with_no_upload` lists who has not uploaded yet.
 
-**Scanner instead.** Skip deploy and fetch. Scan the stack (200-300 dpi, grayscale or colour, any order)
+**Local collection, only when explicitly chosen.** Skip deploy and fetch. Scan the stack (200-300 dpi, grayscale or colour, any order)
 and pass the file in stage 3.
 
 **Photos by another route.** Put the image files in the project's `uploads/` folder.
@@ -204,7 +244,7 @@ them, and anything still open.
 |---|---|
 | `NOT_READY` | Run the command named in `suggestion`; `status` shows the stage |
 | Warning "the form changed" after `build-sheets` | Sheets printed before the change cannot be read. Ask whether sheets were already printed; if so, undo the survey change instead |
-| Many photos refused | Remind students: flat on a desk, whole page, all four corner squares, no glare. A retake replaces the earlier photo automatically |
+| Many photos refused | Remind students: flat on a desk, whole page, all four corner squares, no glare. Reopen the personal link and replace the affected page; check the latest complete submission after fetching |
 | A whole class shows mostly wrong answers on some questions | Check `items.csv` and ask the instructor to verify the key for those questions |
 | Lots of `unclear mark` on choose-all-that-apply questions | Expected: boxes are judged one by one, so the reader is cautious. Review them with the instructor |
 | `check-photo` says unusable for a photo that looks fine | Trust the tool; ask for a retake or use the paper sheet |
