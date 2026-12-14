@@ -8,7 +8,7 @@ import numpy as np
 
 from .envelope import BubbleError
 from .forms import original_indexes, printed_questions, on_page, page_count
-from . import diagrams, fields, grids, series, writing
+from . import digits, diagrams, fields, grids, series, writing
 from .rulers import continuous, label, number, read_x, reported, ruler_key
 
 PX = 8                 # pixels per mm in the straightened page (about 200 dpi)
@@ -266,6 +266,9 @@ def classify_page(scores, questions):
         marked = [j for j, v in enumerate(s) if v >= mark_t]
         faint = [j for j, v in enumerate(s) if faint_t <= v < mark_t]
         issue = None
+        if q["type"] == "digits":
+            out[q["name"]] = digits.decide(q, marked, faint)
+            continue
         if q["type"] in grids.TYPES:
             out[q["name"]] = grids.decide(q, marked, faint)
             continue
@@ -295,6 +298,8 @@ def classify_page(scores, questions):
 
 # ---------------------------------------------------------------- helpers
 def letters(q, picked):
+    if q["type"] == "digits":
+        return str(digits.decode(q, picked)) if picked else "?" if picked is None else ""
     if q["type"] in series.TYPES:
         if not picked:
             return ""
@@ -310,6 +315,8 @@ def letters(q, picked):
 
 
 def to_answer(q, picked):
+    if q["type"] == "digits":
+        return digits.decode(q, picked)
     if q["type"] in series.TYPES:
         return series.decode(q, picked)
     if q["type"] in grids.TYPES:
@@ -327,6 +334,8 @@ def parse_letters(q, text):
     text = text.strip()
     if text in ("-", ""):
         return []                                    # a confirmed blank
+    if q["type"] == "digits":
+        return digits.encode(q, text)
     if q["type"] in series.TYPES:
         return series.encode(q, json.loads(text))
     if q["type"] in grids.TYPES:
@@ -362,8 +371,10 @@ def grading_key(q, value):
     """Return accepted indexes, or a (target, tolerance) pair for continuous rulers."""
     if q["type"] in fields.WRITTEN:
         raise BubbleError("VALIDATION_ERROR", f"{q['name']} is written. Supply a rubric later with grade-written.", exit_code=5)
-    if q["type"] in grids.TYPES | series.TYPES:
+    if q["type"] in grids.TYPES | series.TYPES | {"digits"}:
         try:
+            if q["type"] == "digits":
+                return digits.encode(q, value)
             if q["type"] in series.TYPES:
                 return series.encode(q, value)
             return grids.key(q, value)
@@ -457,7 +468,9 @@ def write_form_keys(layout, key, path):
                 name = q["name"]
                 original = pool[name]
                 original_key = display_key(original, indexes.get(name, []))
-                if q["type"] in series.TYPES:
+                if q["type"] == "digits":
+                    mapping, printed_key = digits.hint(q), original_key
+                elif q["type"] in series.TYPES:
                     mapping = grids.display(q["series"])
                     printed_key = original_key
                 elif q["type"] in grids.TYPES:
@@ -617,6 +630,8 @@ def report(layout, raw, out, key=None, corrections=None):
     def credit(q, idx, sid):
         if q["type"] in fields.OTHER and q["name"] in issues[sid]:
             return 0
+        if q["type"] == "digits":
+            return digits.decode(q, idx) == digits.decode(q, key_idx[q["name"]])
         if q["type"] in series.TYPES:
             return idx == key_idx[q["name"]]
         if q["type"] in grids.TYPES:
@@ -719,7 +734,7 @@ def report(layout, raw, out, key=None, corrections=None):
             review.append({"student_id": sid, "name": roster[sid], "question": q["number"], "question_name": name,
                            "issue": issue, "detected": letters(q, picked[sid].get(name)),
                            "valid_answers": valid,
-                           "choose": series.hint(q) if q["type"] in series.TYPES
+                           "choose": digits.hint(q) if q["type"] == "digits" else series.hint(q) if q["type"] in series.TYPES
                            else "correct transcript with transcribe --text-file" if crop.startswith("writing/")
                            else grids.hint(q) if q["type"] in grids.TYPES else "any value in range" if continuous(q) else "one tick" if q["type"] == "numerical"
                            else "any number" if q["multi"] else "one",

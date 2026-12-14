@@ -352,3 +352,19 @@ class TypesTest(unittest.TestCase):
         self.command(*fix, '{"Japan":"Tokyo","France":"Tokyo"}', code=5)
         self.command(*fix, json.dumps(key["match"]))
         self.assertEqual(self.results()[0]["score"], 1)
+
+    def test_exact_digits(self):
+        from edsl import QuestionNumerical
+        q = QuestionNumerical(question_name="price", question_text="Find the change.", min_value=-100, max_value=100)
+        spec = self.pr.save({"price": {"format": "digits", "digits": 5, "decimals": 2}}, "paper.json")
+        self.setup_exam(Survey([q]).to_dict(), {"price": -7.50}, extra=["--paper-options", spec])
+        marks = [1, 2, 12, 29, 37, 42]
+        self.scan(lambda *_: marks)
+        self.assertEqual(self.results()[0]["answer"]["price"], -7.5)
+        self.assertEqual(self.results()[0]["score"], 1)
+        for bad in [marks[1:], marks+[3], [1, 5, 12, 29, 37, 42], []]:
+            self.assertEqual(self.scan(lambda *_: bad)["answers_needing_review"], 1)
+        fix = ("correct", "--student", "0", "--question", "price", "--answer")
+        self.command(*fix, "1.234", code=5)
+        self.command(*fix, "-7.50")
+        self.assertEqual(self.results()[0]["score"], 1)

@@ -5,7 +5,7 @@ import string
 import tempfile
 from pathlib import Path
 
-from . import diagrams, fields, grids, series
+from . import digits, diagrams, fields, grids, series
 from .envelope import BubbleError
 from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
@@ -85,11 +85,22 @@ def load_questions(data, legacy_rulers=False):
         if not isinstance(settings, dict):
             die(f"{name}: paper options must be an object")
         fmt = settings.get("format")
-        formats = {"matching": "matrix"}
+        formats = {"matching": "matrix", "digits": "numerical"}
         if fmt is not None and (not isinstance(fmt, str) or formats.get(fmt) != q.get("question_type", "multiple_choice")):
             die(f"{name}: incompatible paper format {fmt}")
-        if set(settings) - {"format"}:
+        allowed = {"digits", "decimals", "signed"} if fmt == "digits" else set()
+        if set(settings) - {"format"} - allowed:
             die(f"{name}: unknown paper options")
+        if fmt == "digits":
+            if name in overrides:
+                die(f"{name}: choose digits or a ruler")
+            try:
+                spec = digits.setup(q, settings)
+            except ValueError as exc:
+                die(f"{name}: {exc}")
+            questions.append(dict(number=len(questions)+1, name=name, text=q.get("question_text", ""),
+                                  type="digits", options=[], labels=[], multi=False, **spec))
+            continue
         if q.get("question_type") == "free_text":
             name = q["question_name"]
             count = writing.get(name, q.get("lines", 6))
@@ -276,6 +287,8 @@ def choice_text(q):
 
 
 def hint(q):
+    if q["type"] == "digits":
+        return " " + digits.hint(q)
     if q["type"] in series.TYPES:
         return " " + series.hint(q)
     if q["type"] in grids.TYPES:
@@ -301,6 +314,8 @@ def inline_block(q, width):
         return lines
 
     prompt = wrap(q["text"] + hint(q), width)
+    if q["type"] == "digits":
+        return dict(prompt=prompt, height=104 + 5*len(prompt))
     if q["type"] == "diagram":
         return dict(prompt=prompt, height=11 + 5*len(prompt) + q["height_mm"])
     if q["type"] == "free_text":
@@ -422,6 +437,9 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
             if not forms:
                 e.update(slot)
             y = top + 10 + 5 * len(block["prompt"])
+            if pool[name]["type"] == "digits":
+                e["bubbles"] = digits.positions(pool[name], y+15, width)
+                continue
             if "scale_labels" in block:
                 e["bubbles"] = [[30+(i+.5)*block["pitch"], y] for i in range(len(block["scale_labels"]))]
                 continue
@@ -644,6 +662,9 @@ def draw_inline(p, q, block, width):
         for i in range(1, q["count"] + 1):
             y = p.Y(q["start"] + i * LINE_HEIGHT)
             p.c.line(p.X(left + padding), y, p.X(width - left - padding), y)
+        return
+    if q["type"] == "digits":
+        digits.draw(p, q)
         return
     if "scale_labels" in block:
         for (x, y), label, lines in zip(q["bubbles"], q["labels"], block["scale_labels"]):

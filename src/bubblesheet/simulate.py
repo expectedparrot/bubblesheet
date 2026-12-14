@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pymupdf
 
-from . import fields, grids, series
+from . import digits, fields, grids, series
 from .forms import printed_questions, on_page, page_count
 from .rulers import continuous
 
@@ -164,7 +164,10 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                             cv2.line(img, (cx - dx, cy - dy), (cx + dx, cy + dy), dark, 3, cv2.LINE_AA)
                     truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
                     continue
-                if q["type"] == "matrix":
+                if q["type"] == "digits":
+                    value = rng.randint(q["minimum"], q["maximum"]) / 10**q["decimals"]
+                    marks = digits.encode(q, value)
+                elif q["type"] == "matrix":
                     count = len(grids.rows(q))
                     columns = rng.sample(range(n), count) if q.get("matching") else rng.choices(range(n), k=count)
                     marks = [i*n + col for i, col in enumerate(columns)]

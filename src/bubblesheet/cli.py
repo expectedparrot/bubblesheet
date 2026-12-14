@@ -236,7 +236,7 @@ def cmd_import_key(a, pr):
             if continuous(by_name[n]) and by_name[n]["ruler_decimals"] is None and not idx[1]:
                 warnings.append(f"{n} requires an exact match on an unrounded scan. "
                                 "Consider a grading tolerance or ruler_decimals for measurement error.")
-            if by_name[n]["type"] not in grids.TYPES | series.TYPES | {"numerical"} and not by_name[n]["multi"] and len(idx) != 1:
+            if by_name[n]["type"] not in grids.TYPES | series.TYPES | {"numerical", "digits"} and not by_name[n]["multi"] and len(idx) != 1:
                 raise BubbleError("VALIDATION_ERROR", f"key for {n} has {len(idx)} answers but it is a choose-one question",
                                   exit_code=EXIT_VALIDATION)
     missing = [q["name"] for q in questions if q["type"] not in fields.WRITTEN and q["name"] not in key]
@@ -520,7 +520,7 @@ def cmd_correct(a, pr):
         hint = ", A+C style for several" if q["multi"] else ""
         raise BubbleError("VALIDATION_ERROR", f"{e}; valid: {valid}{hint}, - for blank",
                           exit_code=EXIT_VALIDATION)
-    if q["type"] not in grids.TYPES | series.TYPES and not q["multi"] and idx is not None and len(idx) > 1:
+    if q["type"] not in grids.TYPES | series.TYPES | {"digits"} and not q["multi"] and idx is not None and len(idx) > 1:
         raise BubbleError("VALIDATION_ERROR", f"question {q['number']} is choose-one", exit_code=EXIT_VALIDATION)
     was_flagged = q["name"] in raw["issues"][a.student]
     corrections = pr.load(pr.corrections_file(layout), default={})
@@ -647,7 +647,7 @@ def build_parser():
     demo.set_defaults(fn=cmd_demo)
     add("status", cmd_status)
     sp = add("setup", cmd_setup)
-    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching.")
+    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching and exact digit entry.")
     sp.add_argument("--diagrams", help="JSON of paper drawing templates keyed by diagram question name.")
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     question_options(sp)
@@ -661,7 +661,7 @@ def build_parser():
     sp.add_argument("--no-upload-survey", action="store_true", help="sheets will be scanned; skip the upload survey")
     sp.add_argument("--deploy", action="store_true", help="also publish the upload survey (network, API key)")
     sp = add("import-survey", cmd_import_survey)
-    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching.")
+    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching and exact digit entry.")
     sp.add_argument("--diagrams", help="JSON of paper drawing templates keyed by diagram question name.")
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     sp.add_argument("--rulers", help="JSON mapping numerical, demand, budget or distribution names to ruler settings.")
