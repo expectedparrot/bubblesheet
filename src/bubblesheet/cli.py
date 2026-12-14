@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import __version__
-from .forms import printed_questions, settings
+from .forms import printed_questions, settings, page_count
 from .envelope import (BubbleError, EXIT_NOT_FOUND, EXIT_USAGE, EXIT_VALIDATION, emit_error, emit_ok)
 from .project import Project
 from .rulers import continuous
@@ -40,6 +40,8 @@ COMMANDS = [
     ("review", "List answers the reader was unsure about (with image paths)."),
     ("correct", "Record an instructor-confirmed answer for one reviewed item and regrade."),
     ("grade", "Re-run reporting from the last read (after import-key or corrections). No images re-read."),
+    ("transcribe", "Transcribe local handwriting crops via an EDSL vision model or import instructor text."),
+    ("grade-written", "Score saved transcripts against a rubric with an EDSL model. Returns draft scores for review."),
     ("status", "Where the project stands and what to do next."),
     ("simulate", "Testing only: fake a stack of scans or phone photos with known answers and score the reader on them."),
     ("commands", "List commands."),
@@ -99,17 +101,27 @@ def cmd_demo(a, pr):
                           exit_code=EXIT_VALIDATION)
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
-        if a.numerical:
+        if a.written:
+            config = stack.enter_context(resources.as_file(inputs.joinpath("written-lines.json")))
+            args = ["setup", "--title", "The economics of opportunity cost", "--no-handout", "--lines", str(config)]
+        elif a.numerical:
             config = stack.enter_context(resources.as_file(inputs.joinpath("numerical-rulers.json")))
             args = ["setup", "--title", "Numbers on a line", "--inline-bubbles", "--no-handout", "--rulers", str(config)]
         else:
             args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
                     "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
         for name in ("survey", "roster", "key"):
-            prefix = "numerical-" if a.numerical and name != "roster" else ""
+            prefix = "written-" if a.written else "numerical-" if a.numerical else ""
+            if name == "roster":
+                prefix = ""
             path = stack.enter_context(resources.as_file(inputs.joinpath(prefix + name + ".json")))
             args.extend(["--" + name, str(path)])
         data, warnings = cmd_setup(build_parser().parse_args(args), pr)
+        if a.written:
+            rubric = json.loads(inputs.joinpath("written-rubric.json").read_text(encoding="utf-8"))
+            data["practice_rubric"] = pr.save(rubric, "rubric.json")
+            examples = json.loads(inputs.joinpath("written-answers.json").read_text(encoding="utf-8"))
+            data["practice_answers"] = pr.save(examples, "practice-answers.json")
     data["next_steps"] = ["Show the instructor the generated PDF and pause before simulating.",
                           "Follow the practice scan instructions in bubblesheet guide."]
     return data, warnings
@@ -130,6 +142,10 @@ def cmd_import_survey(a, pr):
         if isinstance(data, list):
             data = {"questions": data}
         data["bubblesheet_rulers"] = _read_json(a.rulers, "ruler settings")
+    if a.lines:
+        if isinstance(data, list):
+            data = {"questions": data}
+        data["bubblesheet_lines"] = _read_json(a.lines, "line counts")
     questions, skipped, raw = sheets.load_questions(data)
     if skipped:
         warnings.append(f"{len(skipped)} question(s) have no answer options and will not be on the sheet: "
@@ -211,7 +227,7 @@ def cmd_import_key(a, pr):
             if by_name[n]["type"] != "numerical" and not by_name[n]["multi"] and len(idx) != 1:
                 raise BubbleError("VALIDATION_ERROR", f"key for {n} has {len(idx)} answers but it is a choose-one question",
                                   exit_code=EXIT_VALIDATION)
-    missing = [q["name"] for q in questions if q["name"] not in key]
+    missing = [q["name"] for q in questions if q["type"] != "free_text" and q["name"] not in key]
     if missing:
         warnings.append(f"{len(missing)} question(s) have no key and will not be graded: " + ", ".join(missing[:15]))
     pr.save(key, "key.json")
@@ -261,7 +277,7 @@ def _submission_sheets(pr, include_questions):
     sheets.write_sheets(layout, pdf, include_questions, links)
     return {"files": {"sheets": str(pdf)}, "form_id": layout["survey_id"],
             "questions_on_sheet": include_questions, "inline_bubbles": "inline_blocks" in layout,
-            "sheets_to_print": len(roster) * layout["n_pages"],
+            "sheets_to_print": sum(page_count(layout, sid) for sid in roster),
             "print_instructions": "Print single-sided at 100%. Personal links are private. Give each student only their own pages.",
             "next_steps": pr.status()["next_steps"]}, []
 
@@ -308,7 +324,9 @@ def cmd_build_sheets(a, pr):
     if pr.path("results", "raw.json").exists():
         warnings.append("results/ holds a reading made with the previous sheets")
     data["print_instructions"] = "Print sheets.pdf single-sided at 100% scale (actual size, not fit-to-page)."
-    if data["ruler_steps"]:
+    if data["writing_lines"]:
+        data["print_instructions"] += " Write in the ruled areas and submit all pages, including continuations."
+    elif data["ruler_steps"]:
         data["print_instructions"] += " Mark one X on each ruler as directed. Scan every page."
     elif inline:
         data["print_instructions"] += " Fill the bubbles beside the choices. Scan every page."
@@ -398,7 +416,7 @@ def _report(pr, raw):
                                                   corrections=pr.load(pr.corrections_file(layout), default={}))
     except ValueError as e:
         raise BubbleError("VALIDATION_ERROR", str(e), exit_code=EXIT_VALIDATION)
-    if not summary["graded"]:
+    if not summary["graded"] and any(q["type"] != "free_text" for q in layout["questions"]):
         warnings.append("no answer key imported: answers are captured but not graded")
     nxt = []
     if summary["answers_needing_review"]:
@@ -406,7 +424,10 @@ def _report(pr, raw):
     if summary["students_missing_or_incomplete"]:
         nxt.append("pull the paper sheets of students_missing_or_incomplete, scan or photograph them, "
                    "add the files to uploads/ and run read again")
-    if not summary["graded"]:
+    if summary.get("written"):
+        from .writing import next_steps
+        nxt.extend(next_steps(summary["written"]))
+    if not summary["graded"] and any(q["type"] != "free_text" for q in layout["questions"]):
         nxt.append("bubblesheet import-key --key KEY.json  (then grade)")
     summary["next_steps"] = nxt or ["done: share results/responses.csv with the instructor"]
     return summary, review, warnings
@@ -427,6 +448,17 @@ def cmd_read(a, pr):
     if raw["inputs"] == 0:
         warnings.append("no images or PDFs were found in the input")
     return summary, warnings
+
+
+def cmd_written(a, pr):
+    from . import writing
+    if a.command == "transcribe":
+        changed = writing.transcribe(pr, a)
+    else:
+        changed = writing.grade(pr, a, _read_json(a.rubric, "written rubric"))
+    summary, _, warnings = _report(pr, pr.load("results", "raw.json"))
+    return {"updated": changed, "written": summary["written"], "files": summary["files"],
+            "next_steps": summary["next_steps"]}, warnings
 
 
 def cmd_grade(a, pr):
@@ -493,7 +525,7 @@ def cmd_setup(a, pr):
         steps[name] = data
         warnings.extend(w)
 
-    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title, rulers=a.rulers)
+    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title, rulers=a.rulers, lines=a.lines)
     run("import-roster", cmd_import_roster, roster=a.roster)
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
@@ -513,7 +545,8 @@ def cmd_simulate(a, pr):
     sim = pr.path("simulation")
     if sim.exists():
         shutil.rmtree(sim)
-    made = simulate.run(str(pr.path("sheets", "sheets.pdf")), layout, sim, skip=a.skip, seed=a.seed, phone=a.phone)
+    made = simulate.run(str(pr.path("sheets", "sheets.pdf")), layout, sim, skip=a.skip, seed=a.seed, phone=a.phone,
+                        examples=pr.load("practice-answers.json", default={}))
     raw = reader.scan(layout, [made["inputs"]], sim / "results")
     summary, review, _ = reader.report(layout, raw, sim / "results")
     truth = json.loads(Path(made["truth"]).read_text())
@@ -547,7 +580,7 @@ def cmd_simulate(a, pr):
             "refused_inputs": [p["problem"] for p in summary["unusable_inputs"]],
             "deliberately_bad_inputs": [b["defect"] for b in made["deliberately_bad"]],
             "note": "silent_errors must be 0: a wrong or ambiguous answer that was not sent to review. "
-                    "Continuous readings are checked within 1 mm of the simulated X. Try real photos before use.",
+                    "Continuous readings are checked within 1 mm. Written answers are cropped, not transcribed or scored.",
             "files": str(sim)}, []
 
 
@@ -587,10 +620,13 @@ def build_parser():
     demo = sub.add_parser("demo", help=summaries["demo"], description=summaries["demo"])
     demo.add_argument("--project", default="exams/first-run", help="New folder for the practice exam.")
     demo.add_argument("--inline-bubbles", action="store_true", help="Print each bubble beside its answer choice.")
-    demo.add_argument("--numerical", action="store_true", help="Try four numerical rulers and one multiple-choice question.")
+    variants = demo.add_mutually_exclusive_group()
+    variants.add_argument("--numerical", action="store_true", help="Try four numerical rulers and one multiple-choice question.")
+    variants.add_argument("--written", action="store_true", help="Try short answers, an essay and a separate rubric.")
     demo.set_defaults(fn=cmd_demo)
     add("status", cmd_status)
     sp = add("setup", cmd_setup)
+    sp.add_argument("--lines", help="JSON file mapping written question names to line counts (default 6).")
     question_options(sp)
     sp.add_argument("--rulers", help="JSON file mapping numerical question names to ruler settings.")
     sp.add_argument("--survey")
@@ -602,6 +638,7 @@ def build_parser():
     sp.add_argument("--no-upload-survey", action="store_true", help="sheets will be scanned; skip the upload survey")
     sp.add_argument("--deploy", action="store_true", help="also publish the upload survey (network, API key)")
     sp = add("import-survey", cmd_import_survey)
+    sp.add_argument("--lines", help="JSON file mapping written question names to line counts (default 6).")
     sp.add_argument("--rulers", help="JSON file mapping numerical question names to ruler settings.")
     sp.add_argument("--survey")
     sp.add_argument("--coop")
@@ -624,6 +661,18 @@ def build_parser():
     sp.add_argument("inputs", nargs="*", help="PDFs, images or folders (default: the project's uploads/)")
     sp.add_argument("--overlays", action="store_true", help="also save each page with the detected marks drawn on it")
     add("grade", cmd_grade)
+    for command in ("transcribe", "grade-written"):
+        sp = add(command, cmd_written)
+        sp.add_argument("--student", help="Only process this student ID.")
+        sp.add_argument("--question", help="Only process this original question name.")
+        sp.add_argument("--force", action="store_true", help="Repeat completed model calls.")
+        if command == "transcribe":
+            source = sp.add_mutually_exclusive_group(required=True)
+            source.add_argument("--model", help="EDSL vision model. Sends writing crops via Expected Parrot.")
+            source.add_argument("--text-file", help="Local UTF-8 transcript for --student and --question.")
+        else:
+            sp.add_argument("--model", required=True, help="EDSL model. Sends prompt, rubric and text via Expected Parrot.")
+            sp.add_argument("--rubric", required=True, help="JSON of criteria and max_points per written question name.")
     sp = add("review", cmd_review)
     sp.add_argument("--student")
     sp.add_argument("--limit", type=int, default=50)

@@ -83,6 +83,10 @@ class Project:
             "randomization": layout.get("randomization") if layout else None,
             "inline_bubbles": bool(layout and "inline_blocks" in layout),
             "pages_per_student": layout["n_pages"] if layout else None,
+            "student_pages": layout.get("student_pages") if layout else None,
+            "writing_lines": {q["name"]: q["lines"] for q in (layout or {}).get("questions", [])
+                              if q["type"] == "free_text"},
+            "has_objective_questions": any(q["type"] != "free_text" for q in (layout or {}).get("questions", [])),
             "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
             "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),
             "humanize_uuid": meta.get("humanize", {}).get("uuid"),
@@ -90,6 +94,9 @@ class Project:
             "read": raw is not None,
         }
         if raw:
+            if s["writing_lines"] and raw["form_id"] == s["form_id"]:
+                from .writing import counts
+                s["written"] = counts(self.load("results", "written.json", default=[]))
             pending = sum(len(v) for v in raw["issues"].values()) - len(
                 [k for k in self.load(self.corrections_file(layout), default={}) if _still_flagged(raw, k)])
             s.update(students_read=len([p for p in raw["pages_seen"].values() if p]), answers_needing_review=pending)
@@ -105,7 +112,7 @@ class Project:
         if not s["sheets_built"] or s["sheets_out_of_date"]:
             return ["bubblesheet build-sheets"]
         steps = []
-        if not s["answer_key"]:
+        if not s["answer_key"] and s["has_objective_questions"]:
             steps.append("optional: bubblesheet import-key --key KEY.json")
         if not s["read"]:
             if not s["upload_survey_built"]:
@@ -120,8 +127,11 @@ class Project:
                 steps.append("or, with a scanner: bubblesheet read SCAN.pdf")
         elif s.get("answers_needing_review"):
             steps.append("bubblesheet review  (then: bubblesheet correct --student ID --question N --answer B)")
-        else:
+        elif not s.get("written"):
             steps.append("done: results are in results/responses.csv and results/results.json")
+        if s.get("written"):
+            from .writing import next_steps
+            steps.extend(next_steps(s["written"]))
         return steps
 
 

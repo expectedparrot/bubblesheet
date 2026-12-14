@@ -7,7 +7,8 @@ import cv2
 import numpy as np
 
 from .envelope import BubbleError
-from .forms import original_indexes, printed_questions
+from .forms import original_indexes, printed_questions, on_page, page_count
+from . import writing
 from .rulers import continuous, label, number, read_x, reported, ruler_key
 
 PX = 8                 # pixels per mm in the straightened page (about 200 dpi)
@@ -119,6 +120,8 @@ def accept(gray, layout):
     info["page_no"] = int(page_no)
     if form != layout["survey_id"]:
         return info, f"sheet belongs to a different form ({form})"
+    if not 1 <= info["page_no"] <= page_count(layout, info["student_id"]):
+        return info, "page number outside this student's form"
     if "forms" in layout:
         if info["student_id"] not in layout["forms"]:
             return info, "student is not assigned to this form"
@@ -132,7 +135,7 @@ def align_questions(dark, layout, page_no):
     """Find the small alignment squares beside each block of rows and shift the bubble
     positions to match, so gently curved paper is still read in the right places.
     Returns (questions of this page with corrected positions, None) or (None, reason)."""
-    qs = [q for q in layout["questions"] if q["page"] == page_no]
+    qs = list(on_page(layout["questions"], page_no))
     marks = [m for m in layout.get("align_marks", []) if m["page"] == page_no]
     if not marks:                                     # sheets printed without alignment squares
         return qs, None
@@ -171,6 +174,9 @@ def align_questions(dark, layout, page_no):
         return None, "page is not lying flat (curled or folded)"
     out = []
     for q in qs:
+        if q["type"] == "free_text":
+            out.append(q)
+            continue
         b = np.array(q["bubbles"], dtype=float)
         out.append(dict(q, bubbles=(b + terms(b / 100.0) @ coef).tolist()))
     return out, None
@@ -319,6 +325,8 @@ def parse_letters(q, text):
 
 def grading_key(q, value):
     """Return accepted indexes, or a (target, tolerance) pair for continuous rulers."""
+    if q["type"] == "free_text":
+        raise BubbleError("VALIDATION_ERROR", f"{q['name']} is written. Supply a rubric later with grade-written.", exit_code=5)
     if q["type"] == "numerical":
         return ruler_key(q, value)
     values = value if isinstance(value, list) else [value]
@@ -356,6 +364,8 @@ def save_overlay(page, layout, questions, decisions, path):
     img = cv2.cvtColor(page, cv2.COLOR_GRAY2BGR)
     r = int(layout["bubble_r_mm"] * PX) + 4
     for q in questions:
+        if q["type"] == "free_text":
+            continue
         picked, issue, seen = decisions[q["name"]]
         for j in seen:
             if "ruler_mode" in q:
@@ -426,6 +436,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
 
     picked = {sid: {} for sid in roster}
     measurements = {sid: {} for sid in roster}
+    written = {sid: {} for sid in roster}
     issues = {sid: {} for sid in roster}
     pages_seen = {sid: [] for sid in roster}
     problems, n_inputs = [], 0
@@ -468,9 +479,12 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
         else:
             pages_seen[sid].append(page_no)
 
-        choices = [q for q in qs if q["type"] != "numerical"]
+        choices = [q for q in qs if q["type"] not in ("numerical", "free_text")]
         decisions = classify_page(bubble_scores(info["dark"], layout, choices), choices) if choices else {}
         for q in qs:
+            if q["type"] == "free_text":
+                written[sid].setdefault(q["name"], {})[str(page_no)] = writing.crop(page, q, PX, out)
+                continue
             if q["type"] == "numerical":
                 decisions[q["name"]] = read_x(info["dark"], q, PX)
             idx, issue, seen = decisions[q["name"]]
@@ -485,7 +499,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
             save_overlay(page, layout, qs, decisions, out / "overlays" / f"{safe(sid)}_p{page_no}.jpg")
 
     return {"form_id": layout["survey_id"], "inputs": n_inputs, "picked": picked, "issues": issues,
-            "pages_seen": pages_seen, "problems": problems, "measurements": measurements}
+            "pages_seen": pages_seen, "problems": problems, "measurements": measurements, "written": written}
 
 
 # ---------------------------------------------------------------- report: raw + key + corrections -> files
@@ -498,9 +512,10 @@ def report(layout, raw, out, key=None, corrections=None):
     by_name = {q["name"]: q for q in questions}
     roster = {s["id"]: s["name"] for s in layout["students"]}
     printed = {sid: {q["name"]: q for q in printed_questions(layout, sid)} for sid in roster}
-    n_pages = layout["n_pages"]
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    written = writing.collect(layout, raw, out)
+    texts = {(r["student_id"], r["question_name"]): r["text"] for r in written}
     picked = {sid: dict(v) for sid, v in raw["picked"].items()}
     issues = {sid: dict(v) for sid, v in raw["issues"].items()}
     corrected = {}
@@ -518,7 +533,7 @@ def report(layout, raw, out, key=None, corrections=None):
         unknown = [n for n in key if n not in by_name]
         if unknown:
             warnings.append(f"answer key has entries for questions not on the sheet: {', '.join(unknown)}")
-        unkeyed = [q["name"] for q in questions if q["name"] not in key_idx]
+        unkeyed = [q["name"] for q in questions if q["type"] != "free_text" and q["name"] not in key_idx]
         if unkeyed:
             warnings.append(f"{len(unkeyed)} question(s) have no key and are not graded: {', '.join(unkeyed[:10])}")
 
@@ -541,10 +556,12 @@ def report(layout, raw, out, key=None, corrections=None):
         if not raw["pages_seen"][sid]:
             continue
         ans = picked[sid]
+        n_pages = page_count(layout, sid)
         assigned = printed[sid].values()
         row = [sid, name, f"{len(raw['pages_seen'][sid])}/{n_pages}", len(issues[sid])]
         rec = {"student_id": sid, "name": name,
-               "answer": {n: to_answer(by_name[n], original[sid].get(n)) for n in printed[sid]},
+               "answer": {n: texts.get((sid, n)) if by_name[n]["type"] == "free_text" else
+                          to_answer(by_name[n], original[sid].get(n)) for n in printed[sid]},
                "needs_review": {n: v[0] for n, v in issues[sid].items()},
                "corrected": corrected.get(sid, [])}
         if raw.get("measurements", {}).get(sid):
@@ -558,7 +575,8 @@ def report(layout, raw, out, key=None, corrections=None):
             row += [score, len(graded), round(100 * score / len(graded), 1) if graded else "",
                     " ".join(str(q["number"]) for q in wrong)]
             rec.update(score=score, out_of=len(graded), wrong=[q["name"] for q in wrong])
-        row += [letters(q, ans[q["name"]]) if q["name"] in ans else "" for q in assigned]
+        row += [writing.cell(texts.get((sid, q["name"]))) if q["type"] == "free_text" else
+                letters(q, ans[q["name"]]) if q["name"] in ans else "" for q in assigned]
         rows.append(row)
         results.append(rec)
     write_csv(out / "responses.csv", header, rows)
@@ -581,6 +599,7 @@ def report(layout, raw, out, key=None, corrections=None):
 
     missing = []
     for sid, name in roster.items():
+        n_pages = page_count(layout, sid)
         gone = sorted(set(range(1, n_pages + 1)) - set(raw["pages_seen"][sid]))
         if gone:
             missing.append({"student_id": sid, "name": name,
@@ -623,6 +642,11 @@ def report(layout, raw, out, key=None, corrections=None):
         "files": files,
     }
     pct = [r[6] for r in rows if r[5]] if key_idx else []
+    if written:
+        files["written"] = str(out / "written.json")
+        files["written_grades"] = str(out / "written-grades.csv")
+        summary["written"] = writing.counts(written)
+        warnings.append("Written answers are excluded from objective scores. Use transcribe, then grade-written with a rubric.")
     if pct:
         summary["score_summary"] = {"mean_percent": round(sum(pct) / len(pct), 1), "min_percent": min(pct),
                                     "max_percent": max(pct),

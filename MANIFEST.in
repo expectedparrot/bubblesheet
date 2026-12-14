@@ -3,6 +3,8 @@ include skills/bubblesheet/SKILL.md
 include skills/bubblesheet/FIRST_RUN.md
 include START.html docs/cli.md docs/workflow.svg docs/logo.png docs/practice.png
 include example/quickstart/numerical-survey.json example/quickstart/numerical-key.json example/quickstart/numerical-rulers.json example/quickstart/numerical.pdf
+include example/quickstart/written-survey.json example/quickstart/written-lines.json example/quickstart/written-key.json example/quickstart/written-rubric.json
+include example/quickstart/written.pdf example/quickstart/written-example.pdf example/quickstart/written-report.md example/quickstart/written-answers.json
 include example/quickstart/survey.json example/quickstart/roster.json example/quickstart/key.json example/quickstart/sample.pdf example/quickstart/inline.pdf
 include tests/smoke.py
 include tests/test_print_upload.py

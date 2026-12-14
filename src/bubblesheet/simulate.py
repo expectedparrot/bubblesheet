@@ -1,21 +1,22 @@
 """Test helper: fake a scanned stack or a set of phone photos from sheets.pdf, with known answers."""
 import json
 import random
+import textwrap
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pymupdf
 
-from .forms import printed_questions
+from .forms import printed_questions, on_page, page_count
 from .rulers import continuous
 
 
-def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
+def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
     rng = random.Random(seed)
     nrng = np.random.default_rng(seed)
 
-    students, n_pages = layout["students"], layout["n_pages"]
+    students = layout["students"]
     DPI = 200
     S = DPI / 25.4
     R = layout["bubble_r_mm"] * S
@@ -81,16 +82,28 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False):
         np.minimum(img, blob, out=img)
 
 
+    offset = 0
     for si, s in enumerate(students):
+        first = offset
+        n_pages = page_count(layout, s["id"])
+        offset += n_pages
         if s["id"] in absent:
             continue
         truth[s["id"]] = {}
         questions = printed_questions(layout, s["id"])
         for p in range(n_pages):
-            pix = doc[si * n_pages + p].get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
+            pix = doc[first + p].get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
             img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width).copy()
             dark = rng.choice([35, 60, 90, 115])            # this student's pencil pressure
-            for q in [q for q in questions if q["page"] == p + 1]:
+            for q in on_page(questions, p + 1):
+                if q["type"] == "free_text":
+                    parts = (examples or {}).get(s["id"], {}).get(q["name"], [])
+                    text = (parts[q["part"]-1] if len(parts) >= q["part"] else
+                            f"Practice answer {q['number']}, part {q['part']}.")
+                    for i, line in enumerate(textwrap.wrap(text, 56)[:q["count"]]):
+                        cv2.putText(img, line, (int(21*S), int((q["start"]+8+9*i)*S)),
+                                    cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.15, dark, 2, cv2.LINE_AA)
+                    continue
                 n = len(q["options"])
                 roll = rng.random()
                 kind = "clean"

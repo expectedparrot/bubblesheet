@@ -1,0 +1,99 @@
+{
+ "questions": [
+  {
+   "question_name": "cost",
+   "question_text": "Which cost is already incurred and cannot be recovered?",
+   "question_options": [
+    "Marginal cost",
+    "Sunk cost",
+    "Opportunity cost",
+    "Variable cost"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "term",
+   "question_text": "What do economists call the value of the best alternative you give up?",
+   "question_type": "free_text",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "example",
+   "question_text": "A student gives up a three-hour shift paying $20 per hour to attend a free workshop. Explain the cost of attending.",
+   "question_type": "free_text",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "essay",
+   "question_text": "A city owns a vacant lot. Should it build a park or sell the land for housing? Use opportunity cost to defend a recommendation, address a counterargument, and identify one piece of evidence that could change your decision.",
+   "question_type": "free_text",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  }
+ ],
+ "memory_plan": {
+  "survey_question_names": [
+   "cost",
+   "term",
+   "example",
+   "essay"
+  ],
+  "survey_question_texts": [
+   "Which cost is already incurred and cannot be recovered?",
+   "What do economists call the value of the best alternative you give up?",
+   "A student gives up a three-hour shift paying $20 per hour to attend a free workshop. Explain the cost of attending.",
+   "A city owns a vacant lot. Should it build a park or sell the land for housing? Use opportunity cost to defend a recommendation, address a counterargument, and identify one piece of evidence that could change your decision."
+  ],
+  "data": {}
+ },
+ "rule_collection": {
+  "question_name_to_index": {
+   "cost": 0,
+   "term": 1,
+   "example": 2,
+   "essay": 3
+  },
+  "rules": [
+   {
+    "current_q": 0,
+    "expression": "True",
+    "next_q": 1,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 1,
+    "expression": "True",
+    "next_q": 2,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 2,
+    "expression": "True",
+    "next_q": 3,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 3,
+    "expression": "True",
+    "next_q": 4,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   }
+  ],
+  "num_questions": 4
+ },
+ "question_groups": {},
+ "edsl_version": "1.0.9",
+ "edsl_class_name": "Survey"
+}

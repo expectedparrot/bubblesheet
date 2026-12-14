@@ -43,6 +43,7 @@ Use only fictional data. Don't publish anything or ask for an API key.
 | What you want | Try saying this to your agent |
 |---|---|
 | Bubbles next to each choice | “Use inline bubbles so students mark their answers right beside the choices. Show me the PDF before I print.” |
+| Written answers | “Give the definition one line, the explanation six lines, and the essay 38 lines. Save the handwriting and let me review the text before grading.” |
 | Continuous answers | “Give students a line from 0 to 100 labeled only at the ends. Record the X position and report one decimal place.” |
 | Whole years | “Print a ruler from 1770 to 1790. Snap to the nearest year and give credit for 1775.” |
 | A short quiz with a grid | “Put the answer grid at the top and the five questions below it.” |
@@ -54,7 +55,19 @@ Use only fictional data. Don't publish anything or ask for an API key.
 
 With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
 
-The reader handles fixed choices, including true/false and select-all questions, and bounded numerical questions. It skips free text. Ask your agent to list any skipped or unkeyed questions before printing.
+Mix fixed choices, numerical rulers and written responses on one exam. Ask your agent to show the PDF and list skipped questions or missing answer keys before printing.
+
+### Short answers and essays
+
+[Blank exam](example/quickstart/written.pdf) · [Completed example](example/quickstart/written-example.pdf) · [Transcripts and draft grades](example/quickstart/written-report.md)
+
+Ask your agent to run `bubblesheet demo --written --project exams/writing`. The demo uses one line for a term, six for an explanation, and 38 for an essay that continues onto two more pages.
+
+1. **Collect the handwriting.** Choose the number of lines for each EDSL `QuestionFreeText`. Scan every page in any order. BubbleSheet saves the answer areas locally and tracks missing pages.
+2. **Save the text.** Ask your agent to transcribe the crops with a vision model, or supply your own text. Compare each transcript with the images and correct any mistakes.
+3. **Grade when ready.** Provide a [rubric](example/quickstart/written-rubric.json) with criteria and points for each question. The model suggests scores and gives feedback. You review them separately from the answer-key scores.
+
+Scanning stays local. Model transcription sends cropped images through Expected Parrot. Model grading sends the question, text and rubric. Student work can contain identifying details. Approve each use before sending it. See the [written answer commands](docs/cli.md#written-answers).
 
 ### Mark a number with an X
 
@@ -84,6 +97,7 @@ When the reader flags a blank, faint mark, or multiple answers, your agent shows
 | Ask your agent to show you | Where it lives in the exam folder |
 |---|---|
 | Scores and printed answers for each student | `results/responses.csv` |
+| Handwriting, transcripts, and draft rubric scores | `results/writing/`, `results/written.json`, `results/written-grades.csv` |
 | How often each choice was selected across versions | `results/items.csv` |
 | Missing pages, unreadable scans, and uncertain answers | `results/missing.csv`, `results/problems.csv`, `results/review.csv` |
 | The private key for each randomized version | `grading/forms-<form_id>.csv` |

@@ -12,3 +12,6 @@ upload/links.csv
 sheets/sheets-submit.pdf
 sheets/quiz-submit.pdf
 grading/forms-*.csv
+results/writing/
+results/written.json
+results/written-grades.csv

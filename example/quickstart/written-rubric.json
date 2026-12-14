@@ -1,0 +1,14 @@
+{
+ "term": {
+  "max_points": 1,
+  "criteria": "Award 1 for opportunity cost and 0 otherwise."
+ },
+ "example": {
+  "max_points": 3,
+  "criteria": "Award 1 for identifying forgone earnings, 1 for calculating $60, and 1 for explaining why a free workshop still has a cost."
+ },
+ "essay": {
+  "max_points": 6,
+  "criteria": "Award up to 2 for explaining the best forgone alternative, 2 for a reasoned recommendation, 1 for a counterargument, and 1 for specific evidence that would change the choice."
+ }
+}

@@ -40,8 +40,11 @@ def build_upload_survey(layout):
     edsl = _edsl()
     n = layout["n_pages"]
     questions = []
+    variable = len(set(layout.get("student_pages", {}).values())) > 1
     for page in range(1, n + 1):
         which = f"page {page} of {n}" if n > 1 else "your answer sheet"
+        if variable:
+            which = f"page {page} (skip this upload if your exam has fewer pages)"
         questions.append(edsl.QuestionFileUpload(
             question_name=f"page_{page}",
             question_text=(f"Upload a photo of {which} for \"{layout['title']}\". Lay the sheet flat, "

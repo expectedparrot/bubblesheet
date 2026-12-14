@@ -290,6 +290,97 @@ class PrintUploadTest(unittest.TestCase):
             self.project.save({"questions": [dict(q, **change)]}, "survey.json")
             self.command("build-sheets", code=5)
 
+    def test_written_lifecycle(self):
+        pr = self.project
+        questions = [dict(question_type="free_text", question_name=n, question_text=f"Prompt {n}")
+                     for n in ("one", "short", "long")]
+        lines = {"one": 1, "short": 6, "long": 45}
+        survey = pr.save({"questions": questions}, "input.json")
+        roster = pr.save(self.students[:1], "roster.json")
+        spec = pr.save(lines, "lines.json")
+        sheet = self.command("setup", "--survey", survey, "--roster", roster, "--lines", spec,
+                             "--no-upload-survey")["steps"]["build-sheets"]
+        self.assertEqual(sheet["writing_lines"], lines)
+        self.assertEqual(sheet["pages_per_student"], 3)
+        with pymupdf.open(sheet["files"]["sheets"]) as pdf:
+            self.assertIn("Part 2", pdf[1].get_text())
+            rules = [d for page in pdf for d in page.get_drawings()
+                     if abs(d["rect"].width - (215.9 - 36) * 72/25.4) < 1]
+            self.assertEqual(len(rules), sum(lines.values()))
+            for q in pr.layout()["questions"]:
+                for region in q["regions"]:
+                    pg = region["page"]
+                    pdf[pg-1].insert_text((64, (region["start"]+7)*72/25.4), f"Answer {q['name']} page {pg}")
+            pdf.select([2, 1, 0])
+            pdf.save(pr.path("reverse.pdf"))
+            pdf.select([0, 2])
+            pdf.save(pr.path("missing.pdf"))
+        self.command("read", str(pr.path("missing.pdf")))
+        record = pr.load("results", "written.json")[-1]
+        self.assertEqual(record["missing_pages"], [2])
+        with patch("bubblesheet.writing.ask") as ask:
+            self.command("transcribe", "--model", "vision", "--question", "long")
+            ask.assert_not_called()
+        data = self.command("read", str(pr.path("reverse.pdf")), "--overlays")
+        self.assertFalse(data["graded"])
+        self.assertEqual(data["written"]["awaiting_transcription"], 3)
+        parts = pr.load("results", "written.json")[-1]["parts"]
+        self.assertEqual([p["page"] for p in parts], [1, 2, 3])
+        def vision(model, task, payload, image):
+            self.assertEqual(model, "vision")
+            self.assertTrue(image.is_file())
+            self.assertNotIn("student", str(payload))
+            return {"text": f"Part {payload['part']}"}
+        with patch("bubblesheet.writing.ask", side_effect=vision) as ask:
+            self.assertEqual(self.command("transcribe", "--model", "vision")["updated"], 3)
+            self.assertEqual(self.command("transcribe", "--model", "vision")["updated"], 0)
+            self.assertEqual(ask.call_count, 5)
+        answer = pr.load("results", "results.json")[0]["answer"]
+        self.assertEqual(answer["long"], "Part 1\nPart 2\nPart 3")
+        rubric = pr.save({"long": {"criteria": "Explain the tradeoff.", "max_points": 5}}, "rubric.json")
+        grade = ("grade-written", "--rubric", rubric, "--model", "writer")
+        with patch("bubblesheet.writing.ask", return_value={"points": 9, "feedback": "bad"}):
+            self.command(*grade, code=5)
+        with patch("bubblesheet.writing.ask", return_value={"points": 4, "feedback": "Good."}) as ask:
+            self.assertEqual(self.command(*grade)["updated"], 1)
+            self.assertEqual(ask.call_args.args[2]["student_answer"], answer["long"])
+            self.assertEqual(self.command(*grade)["updated"], 0)
+            self.command("read", str(pr.path("reverse.pdf")))
+            self.assertEqual(pr.load("results", "written.json")[-1]["grade"]["points"], 4)
+            edited = pr.path("correct.txt")
+            edited.write_text("Instructor transcript")
+            self.command("transcribe", "--student", "01", "--question", "long", "--text-file", str(edited))
+            self.assertNotIn("grade", pr.load("results", "written.json")[-1])
+            self.assertEqual(ask.call_count, 1)
+        self.command("read", sheet["files"]["sheets"])
+        self.assertTrue(all(r["text"] is None for r in pr.load("results", "written.json")))
+
+    def test_written_variants(self):
+        pr = self.project
+        pool = pr.load("survey.json")
+        pool["questions"].append(dict(question_name="why", question_type="free_text", question_text="Explain."))
+        survey = pr.save(pool, "mixed.json")
+        for lines in ({"q0": 4}, {"why": 0}, {"why": 1.5}, {"why": True}):
+            config = pr.save(lines, "invalid.json")
+            self.command("import-survey", "--survey", survey, "--lines", config, code=5)
+        spec = pr.save({"why": 48}, "essay.json")
+        self.command("import-survey", "--survey", survey, "--lines", spec)
+        self.command("build-sheets", "--no-questions", code=5)
+        self.command("import-key", "--key", pr.save({"why": "A"}, "bad-key.json"), code=5)
+        pr.save([{"name": f"Student {i}", "id": str(i)} for i in range(6)], "roster.json")
+        pr.save({"q0": "A"}, "key.json")
+        receipt = self.command("build-sheets", "--sample", "5", "--shuffle-options", "--shuffle-questions",
+                               "--seed", "21", "--paper", "a4")
+        self.assertGreater(len(set(receipt["student_pages"].values())), 1)
+        with pymupdf.open(receipt["files"]["sheets"]) as doc:
+            self.assertEqual(len(doc), sum(receipt["student_pages"].values()))
+        read = self.command("read", receipt["files"]["sheets"])
+        self.assertEqual(read["students_read"], 6)
+        self.assertFalse(read["students_missing_or_incomplete"])
+        self.assertEqual(read["written"]["awaiting_transcription"], 5)
+        for row in pr.load("results", "written.json"):
+            self.assertEqual(sum(p["lines"] for p in row["parts"]), 48)
+
     def test_multiple_uploads(self):
         class File:
             suffix = "jpeg"

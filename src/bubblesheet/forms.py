@@ -73,11 +73,26 @@ def printed_questions(layout, sid):
         shuffle = layout["randomization"]["shuffle_options"] and q["type"] != "numerical"
         labels = list(string.ascii_uppercase[:len(order)]) if shuffle else q["labels"]
         # Inline coordinates depend on the assigned question and its choice order.
-        position = slot.copy()
+        position = entry.get("slot", slot).copy()
         position["bubbles"] = entry["bubbles"] if "bubbles" in entry else slot["bubbles"][:len(order)]
         printed.append(dict(q, **position,
                             labels=labels, options=[q["options"][i] for i in order], option_order=order))
     return printed
+
+
+def on_page(questions, page):
+    """Expand a written response only on pages that contain part of it."""
+    for q in questions:
+        if q["type"] == "free_text":
+            for i, region in enumerate(q["regions"]):
+                if region["page"] == page:
+                    yield dict(q, **region, part=i + 1)
+        elif q["page"] == page:
+            yield q
+
+
+def page_count(layout, sid):
+    return layout.get("student_pages", {}).get(sid, layout["n_pages"])
 
 
 def original_indexes(q, marked):

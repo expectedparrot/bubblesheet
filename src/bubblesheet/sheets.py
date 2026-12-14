@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from .envelope import BubbleError
-from .forms import assign, printed_questions
+from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
 
 import cv2
@@ -55,6 +55,9 @@ def die(msg):
 # ---------------------------------------------------------------- inputs
 def load_questions(data, legacy_rulers=False):
     raw = data["questions"] if isinstance(data, dict) else data
+    writing = data.get("bubblesheet_lines", {}) if isinstance(data, dict) else {}
+    if not isinstance(writing, dict) or set(writing) - {q["question_name"] for q in raw if q.get("question_type") == "free_text"}:
+        die("line counts must map free_text question names to positive integers")
     overrides = data.get("bubblesheet_rulers", {}) if isinstance(data, dict) else {}
     if not isinstance(overrides, dict):
         die("ruler settings must map question names to settings")
@@ -63,6 +66,14 @@ def load_questions(data, legacy_rulers=False):
         die("ruler settings refer to unknown or non-numerical questions: " + ", ".join(sorted(unknown)))
     questions, skipped = [], []
     for q in raw:
+        if q.get("question_type") == "free_text":
+            name = q["question_name"]
+            count = writing.get(name, q.get("lines", 6))
+            if type(count) is not int or count < 1:
+                die(f"{name} needs a positive integer line count")
+            questions.append(dict(number=len(questions) + 1, name=name, text=q.get("question_text", ""),
+                                  type="free_text", lines=count, multi=False, options=[], labels=[]))
+            continue
         if q.get("question_type") == "numerical":
             config = overrides.get(q["question_name"], {})
             if not isinstance(config, dict) or set(config) - {"ruler_mode", "ruler_step", "ruler_decimals", "ruler_ticks"}:
@@ -92,7 +103,7 @@ def load_questions(data, legacy_rulers=False):
             "max_selections": q.get("max_selections"),
         })
     if not questions:
-        die("no fixed-choice or bounded numerical questions found in the survey")
+        die("no supported questions found in the survey")
     names = [q["name"] for q in questions]
     if len(set(names)) != len(names):
         die("question_name values must be unique")
@@ -188,6 +199,8 @@ def inline_block(q, width):
         return lines
 
     prompt = wrap(q["text"] + (" (choose all that apply)" if q["multi"] else ""), width)
+    if q["type"] == "free_text":
+        return dict(prompt=prompt)
     if q["type"] == "numerical":
         return dict(prompt=prompt, height=34 + 5 * len(prompt))
     # Two columns only for single-line choices, so shuffling never changes block height.
@@ -199,10 +212,49 @@ def inline_block(q, width):
     return dict(prompt=prompt, choices=choices, cols=cols, height=height)
 
 
-def inline_layout(questions, page_w, page_h, forms):
+LINE_HEIGHT = 9  # mm
+
+
+def writing_regions(page, top, bottom, prompt, count):
+    """Keep short responses together. Split longer ones across numbered continuations."""
+    regions = []
+    while count:
+        header = 6 + 5 * (1 if regions else len(prompt))
+        capacity = int((bottom - top - header - 5) // LINE_HEIGHT)
+        full = int((bottom - GRID_TOP - header - 5) // LINE_HEIGHT)
+        if full < 1:
+            die("written prompt leaves no space for an answer. Shorten the prompt.")
+        if capacity < 1 or (capacity < count <= full):
+            page, top, capacity = page + 1, GRID_TOP, full
+        lines = min(count, capacity)
+        end = top + header + lines * LINE_HEIGHT + 5
+        regions.append(dict(page=page, top=top, bottom=end, start=top + header, count=lines))
+        count -= lines
+        if count:
+            page, top = page + 1, GRID_TOP
+    return regions
+
+
+def inline_layout(questions, page_w, page_h, forms, individual=False):
     """Reserve each printed slot for its tallest assigned question across the class."""
     width = page_w - 46
     pool = {q["name"]: q for q in questions}
+    # A long essay may occupy a different slot on each form. Plan each separately
+    # instead of reserving multiple pages at every possible essay position.
+    if forms and not individual and any(q["type"] == "free_text" for q in questions):
+        pages, blocks = {}, {}
+        largest = None
+        for sid, form in forms.items():
+            plan = inline_layout(questions, page_w, page_h, {sid: form}, individual=True)
+            for entry, slot in zip(form, plan["slots"]):
+                entry["slot"] = slot
+            pages[sid] = plan["n_pages"]
+            blocks.update(plan["inline_blocks"])
+            if largest is None or plan["n_pages"] > largest["n_pages"]:
+                largest = plan
+        largest.update(inline_blocks=blocks, forms=forms, student_pages=pages,
+                       slots=[{"number": i + 1} for i in range(len(largest["slots"]))])
+        return largest
     blocks = {}
     assignments = list(forms.values()) if forms else [questions]
     slots = []
@@ -213,6 +265,16 @@ def inline_layout(questions, page_w, page_h, forms):
         for name in names:
             if name not in blocks:
                 blocks[name] = inline_block(pool[name], width)
+        if pool[names[0]]["type"] == "free_text":
+            name = names[0]
+            regions = writing_regions(page, top, bottom, blocks[name]["prompt"], pool[name]["lines"])
+            slot = dict(number=number, page=regions[0]["page"], regions=regions)
+            slots.append(slot)
+            if not forms:
+                entries[0].update(slot)
+            entries[0]["bubbles"] = []
+            page, top = regions[-1]["page"], regions[-1]["bottom"]
+            continue
         height = max(blocks[name]["height"] for name in names)
         if height > bottom - GRID_TOP:
             die(f"question {number} cannot fit on one page with inline bubbles. Shorten it or use --no-questions.")
@@ -401,8 +463,17 @@ def draw_inline(p, q, block, width):
     else:
         p.c.line(p.X(15), p.Y(top), p.X(width - 15), p.Y(top))
     p.text(15, top + 7, f"{q['number']:02}", 13, bold=True, gray=.25)
-    for j, line in enumerate(block["prompt"]):
+    prompt = block["prompt"]
+    if q.get("part", 1) > 1:
+        prompt = [f"Question {q['number']} continued    /    Part {q['part']} of {len(q['regions'])}"]
+    for j, line in enumerate(prompt):
         p.text(30, top + 7 + j * 5, line, 11)
+    if q["type"] == "free_text":
+        p.c.setStrokeGray(.74)
+        for i in range(1, q["count"] + 1):
+            y = p.Y(q["start"] + i * LINE_HEIGHT)
+            p.c.line(p.X(18), y, p.X(width - 18), y)
+        return
     if q["type"] == "numerical":
         draw_ruler(p, q)
         return
@@ -427,10 +498,14 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     p.text(tx, 17, student["name"], size=16, bold=True, max_w=room)
     p.text(tx, 23.5, f"ID {student['id']}", size=10, max_w=room)
     p.text(tx, 29.5, title, size=10, gray=0.25, max_w=room)
-    has_ruler = any(q["type"] == "numerical" and q["page"] == page_no for q in layout["questions"])
+    page_questions = list(on_page(layout["questions"], page_no))
+    has_ruler = any(q["type"] == "numerical" for q in page_questions)
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
-    if has_ruler:
+    if any(q["type"] == "free_text" for q in page_questions):
+        p.text(tx, 37, "Write on the lines in dark pencil or black pen.", size=8, max_w=room)
+        p.text(tx, 42.5, "Submit every numbered page, including continuations.", size=8, max_w=room)
+    elif has_ruler:
         p.text(tx, 37, "Use dark pencil or black pen. Mark one X on each ruler.", size=8, max_w=room)
         p.text(tx, 42.5, "Fill bubbles completely for multiple-choice questions.", size=8, max_w=room)
     elif submit_url:
@@ -451,9 +526,7 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     for m in layout["align_marks"]:
         if m["page"] == page_no:
             c.rect(p.X(m["x"] - ALIGN / 2), p.Y(m["y"] + ALIGN / 2), ALIGN * mm, ALIGN * mm, stroke=0, fill=1)
-    for q in layout["questions"]:
-        if q["page"] != page_no:
-            continue
+    for q in page_questions:
         if "inline_blocks" in layout:
             draw_inline(p, q, layout["inline_blocks"][q["name"]], W)
             continue
@@ -478,8 +551,8 @@ def write_sheets(layout, path, include_questions=False, links=None):
         c = canvas.Canvas(str(target), pagesize=letter if layout["paper"] == "letter" else A4)
         c.setTitle(layout["title"])
         for student in layout["students"]:
-            form = dict(layout, questions=printed_questions(layout, student["id"]))
-            for page_no in range(1, layout["n_pages"] + 1):
+            form = dict(layout, questions=printed_questions(layout, student["id"]), n_pages=page_count(layout, student["id"]))
+            for page_no in range(1, form["n_pages"] + 1):
                 draw_sheet(c, form, student, page_no, links[student["id"]] if links else None,
                            include_questions)
         c.save()
@@ -520,6 +593,9 @@ def draw_handout(path, layout, pagesize):
             y -= 5
             hint = "  (choose all that apply)" if q["multi"] else ""
             line(f"{q['number']}.  {q['text']}{hint}", FONT_B, 10.5)
+            if q["type"] == "free_text":
+                line(f"Write on the answer sheet ({q['lines']} lines).", FONT, 10.5, indent=7 * mm)
+                continue
             if q["type"] == "numerical":
                 where = "anywhere on the line" if continuous(q) else "on a tick"
                 line(f"Mark one X {where} from {q['labels'][0]} to {q['labels'][-1]}.", FONT, 10.5, indent=7 * mm)
@@ -536,10 +612,11 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
     questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
-    if rulers and inline_bubbles is False:
-        die("numerical rulers require the inline layout. Use --inline-bubbles or omit the grid flag.")
+    writing = {q["name"]: q["lines"] for q in questions if q["type"] == "free_text"}
+    if (rulers or writing) and inline_bubbles is False:
+        die("rulers and written answers need inline placement. Omit the grid flag.")
     if inline_bubbles is None:
-        inline_bubbles = bool(rulers)
+        inline_bubbles = bool(rulers or writing)
     pagesize = letter if paper == "letter" else A4
     page_w, page_h = round(pagesize[0] / mm, 2), round(pagesize[1] / mm, 2)
     forms = assign(questions, students, randomization) if randomization else None
@@ -567,7 +644,7 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     version = 5 if rulers and not legacy_rulers else 4 if inline_bubbles else 3 if randomization else 2
-    layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
+    layout.update(version=6 if writing else version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
     write_sheets(layout, out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -579,5 +656,6 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
             "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
             "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
-            "pages_per_student": layout["n_pages"], "sheets_to_print": len(students) * layout["n_pages"],
+            "writing_lines": writing, "student_pages": layout.get("student_pages"),
+            "pages_per_student": layout["n_pages"], "sheets_to_print": sum(page_count(layout, s["id"]) for s in students),
             "skipped_questions": skipped, "files": files}

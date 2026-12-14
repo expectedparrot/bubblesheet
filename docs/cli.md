@@ -25,7 +25,7 @@ in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 ## Input files
 
-- Survey JSON is the output of `Survey.to_dict()`. Use fixed options or bounded numerical questions and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
+- Survey JSON is the output of `Survey.to_dict()`. Use fixed options, bounded numerical questions or free text and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
 - The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
 - The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
 
@@ -58,6 +58,8 @@ Use the following commands one step at a time. Only use `correct` with an instru
 | `review` | list uncertain answers with image paths | no |
 | `correct` | record an instructor-confirmed answer and regrade | no |
 | `grade` | re-run reporting after a key or correction change, without re-reading images | no |
+| `transcribe` | store text from handwriting crops or a local text file | only with `--model` |
+| `grade-written` | request rubric scores and feedback on saved transcripts | yes |
 | `status` | stage of the project and next steps | no |
 | `simulate [--phone]` | fake scans/photos with known answers, read them, report accuracy | no |
 
@@ -100,6 +102,55 @@ Print single-sided at 100%. Give each student only their own pages. Anyone
 holding a page can access its personal link. Students scan **SCAN ME to submit**
 or click the code in the PDF. Keep both codes and all four corner squares in
 the uploaded image so the reader can identify the page.
+
+## Written answers
+
+Try `bubblesheet demo --written --project exams/writing`. Open `exams/writing/sheets/sheets.pdf` and the bundled `rubric.json`. The [worked example](../example/quickstart/written-report.md) shows a live transcription and grading run on fictional responses.
+
+    bubblesheet simulate --project exams/writing --skip 0 --seed 42
+    bubblesheet read --project exams/writing exams/writing/simulation/scan.pdf
+
+The simulator uses fictional responses from `practice-answers.json`. Check the crops in `results/writing/`. You can compare later transcripts with the practice answers. These commands run locally.
+
+For your own exam, use EDSL `QuestionFreeText` and pass a [line-count file](../example/quickstart/written-lines.json) to `setup` or `import-survey`. The file maps original question names to positive integers. An omitted count defaults to six.
+
+```json
+{"term": 1, "example": 6, "essay": 38}
+```
+
+    bubblesheet setup --project exams/unit4 --survey survey.json --roster class.csv --lines lines.json --no-handout
+    bubblesheet read --project exams/unit4 scans.pdf
+
+Written prompts use inline placement. Keep written questions out of the objective answer key. Long answers continue onto numbered pages. Randomized forms may have different page counts. Check `student_pages` when present. Scan all pages together in any order. Each `read` replaces the current set of scans. Include previous pages when adding late scans.
+
+The reader saves cropped PNGs under `results/writing/`. Each entry in `results/written.json` identifies the student, original question, printed number, ordered parts, missing pages, and transcript. Part image paths are relative to `results/`. Incomplete answers wait for the missing pages. Repeated identical readings preserve text and grades. When a crop changes the prior record is archived under `results/writing/history/`.
+
+### Transcribe and check the text
+
+Run the following commands only when you approve the data transfer and cost. Configure `EXPECTED_PARROT_API_KEY`. EDSL runs private jobs via Expected Parrot. Transcription sends one cropped image per part, excluding page headers. Students can write identifying information in the answer itself. Grading is a separate call per answer with the prompt, rubric and saved text. Neither call needs the roster.
+
+    bubblesheet transcribe --project exams/unit4 --model gpt-4.1-mini
+    bubblesheet status --project exams/unit4
+
+Review the text against the ordered images, especially blank answers, `[illegible]` markers, numbers, and page breaks. To enter or replace one full transcript locally, save it as UTF-8 and use the student ID and original question name.
+
+    bubblesheet transcribe --project exams/unit4 --student D01 --question essay --text-file reviewed.txt
+
+The updated text appears in `results/written.json`, `results/results.json` and `results/responses.csv`. Editing a transcript invalidates its prior draft grade. Original crops remain available.
+
+### Apply a rubric later
+
+Use JSON keyed by original question name. Each entry needs a positive maximum and written criteria. You can grade just the questions listed.
+
+```json
+{"example": {"max_points": 3, "criteria": "One point each for the forgone earnings, the $60 calculation, and explaining the cost of time."}}
+```
+
+    bubblesheet grade-written --project exams/unit4 --rubric rubric.json --model gpt-4.1-mini
+
+Review `results/written-grades.csv` and the model, rubric, points and feedback in `results/written.json`. These are draft scores. The answer-key total excludes written questions. Changing the rubric or grading model reruns the affected grading calls without another transcription.
+
+Both model commands accept `--student ID` and `--question NAME` to narrow the run. Completed work is reused unless you pass `--force`. A forced transcription may replace instructor edits. Protect the whole project, including transcripts and crops.
 
 ## Numerical rulers
 

@@ -1,0 +1,21 @@
+{
+ "D01": {
+  "term": ["Opportunity cost."],
+  "example": ["The best alternative is a three-hour shift. The student gives up 3 x $20 = $60 of earnings. Admission is free, but the time still has a cost."],
+  "essay": [
+   "I would build the park. Our neighborhood has no safe place for kids to play nearby. The land is scarce, even if the city owns it.",
+   "The opportunity cost is the housing we give up and the sale revenue the city could use for other services. A builder could provide affordable homes near transit. That is a strong case against a park.",
+   "I would switch my vote if a housing study showed that many local families face eviction because there are too few homes."
+  ]
+ },
+ "D02": {
+  "term": ["Sunk cost."],
+  "example": ["The workshop costs nothing because the ticket is free."],
+  "essay": ["I would sell the land to build homes. More people could live near their jobs.", "The city could use the money to pay for better public transit.", "I think housing matters more."]
+ },
+ "D03": {
+  "term": ["Opportunity cost."],
+  "example": ["The student loses sixty dollars of pay."],
+  "essay": ["The best alternative to housing is a public park. Selling the land gives up that green space.", "Families need affordable places to live, so I would sell the lot with an affordability requirement.", "If an air quality study found that green space would substantially improve local health, I would reconsider."]
+ }
+}
