@@ -389,3 +389,41 @@ class TypesTest(unittest.TestCase):
         self.assertEqual(self.scan(lambda *_: [0])["answers_needing_review"], 0)
         self.command("build-sheets", "--sample", "1", "--no-questions")
         self.command("build-sheets", "--sample", "4", code=5)
+
+    def test_graph_measurements(self):
+        from edsl import QuestionDiagram
+        qs = [QuestionDiagram(name, "Draw the answer.") for name in ["dot", "curve", "vertical"]]
+        spec = self.pr.save({"dot": {"format": "point", "x": [-5, 5]}, "curve": {"format": "line"},
+                             "vertical": {"format": "line"}}, "paper.json")
+        key = {"dot": {"x": -2, "y": 4, "tolerance": .1},
+               "curve": {"slope": -.5, "intercept": 6, "tolerance": {"slope": .03, "intercept": .1}},
+               "vertical": {"x": 3}}
+        self.setup_exam(Survey(qs).to_dict(), key, extra=["--paper-options", spec])
+
+        def fill(sid, q, page, multiple=False):
+            box = q["boxes"][0]
+            left, top = (box["right"]+box["left"])/2-60, box["start"]+7
+            def draw(x, y, u, v):
+                page.draw_line(((left+x)*MM, (top+y)*MM), ((left+u)*MM, (top+v)*MM), width=1.3)
+            if q["name"] == "dot":
+                draw(34, 46, 38, 50)
+                draw(34, 50, 38, 46)
+            elif q["name"] == "curve":
+                draw(0, 32, 120, 72)
+            else:
+                draw(36, 0, 36, 80)
+            if multiple:
+                draw(50, 4, 115, 4)
+
+        self.assertEqual(self.scan(fill)["answers_needing_review"], 0)
+        r = self.results()[0]
+        self.assertEqual(r["score"], 3, r["answer"])
+        self.assertEqual(len(r["graph_images"]), 3)
+        self.assertEqual(self.scan(lambda *_: [])["answers_needing_review"], 3)
+        self.assertEqual(self.scan(lambda *args: fill(*args, multiple=True))["answers_needing_review"], 3)
+        fix = ("correct", "--student", "0", "--question", "dot", "--answer")
+        self.command(*fix, '{"x":10,"y":10}', code=5)
+        self.command(*fix, '{"x":-2,"y":4}')
+        self.assertEqual(self.results()[0]["score"], 1)
+        sim = self.command("simulate", "--skip", "0", "--seed", "42")
+        self.assertEqual(sim["of_those_read_correctly"], 3, sim)

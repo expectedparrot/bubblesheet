@@ -5,7 +5,7 @@ import string
 import tempfile
 from pathlib import Path
 
-from . import digits, diagrams, fields, grids, sections, series
+from . import digits, diagrams, fields, grids, plots, sections, series
 from .envelope import BubbleError
 from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
@@ -86,12 +86,24 @@ def load_questions(data, legacy_rulers=False):
         if not isinstance(settings, dict):
             die(f"{name}: paper options must be an object")
         fmt = settings.get("format")
-        formats = {"matching": "matrix", "digits": "numerical"}
+        formats = {"matching": "matrix", "digits": "numerical", "point": "diagram", "line": "diagram"}
         if fmt is not None and (not isinstance(fmt, str) or formats.get(fmt) != q.get("question_type", "multiple_choice")):
             die(f"{name}: incompatible paper format {fmt}")
         allowed = {"digits", "decimals", "signed"} if fmt == "digits" else set()
+        if fmt in ("point", "line"):
+            allowed = {"x", "y"}
         if set(settings) - {"format"} - allowed:
             die(f"{name}: unknown paper options")
+        if fmt in ("point", "line"):
+            if name in templates:
+                die(f"{name}: use paper options alone for measured graphs")
+            try:
+                spec = plots.setup(settings)
+            except ValueError as exc:
+                die(f"{name}: {exc}")
+            questions.append(dict(number=len(questions)+1, name=name, text=q.get("question_text", ""),
+                                  type="plot", options=[], labels=[], multi=False, **spec))
+            continue
         if fmt == "digits":
             if name in overrides:
                 die(f"{name}: choose digits or a ruler")
@@ -289,6 +301,8 @@ def choice_text(q):
 
 
 def hint(q):
+    if q["type"] == "plot":
+        return " " + plots.hint(q)
     if q["type"] == "digits":
         return " " + digits.hint(q)
     if q["type"] in series.TYPES:
@@ -326,7 +340,7 @@ def inline_block(q, width):
     prompt = wrap(part_text(q) + hint(q), width)
     if q["type"] == "digits":
         return dict(prompt=prompt, height=104 + 5*len(prompt))
-    if q["type"] == "diagram":
+    if q["type"] in {"diagram", "plot"}:
         return dict(prompt=prompt, height=11 + 5*len(prompt) + q["height_mm"])
     if q["type"] == "free_text":
         return dict(prompt=prompt)
@@ -477,7 +491,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
             if "scale_labels" in block:
                 e["bubbles"] = [[30+(i+.5)*block["pitch"], y] for i in range(len(block["scale_labels"]))]
                 continue
-            if pool[name]["type"] == "diagram":
+            if pool[name]["type"] in {"diagram", "plot"}:
                 e["boxes"] = [dict(left=17, right=page_w-17, start=y-4, bottom=y-4+pool[name]["height_mm"])]
                 e["bubbles"] = []
                 continue
@@ -716,6 +730,9 @@ def draw_inline(p, q, block, width):
     if q["type"] in series.TYPES:
         for i, title in enumerate(q["series"]):
             draw_ruler(p, series.ruler(q, i), title, block["row_pitch"] < 22)
+        return
+    if q["type"] == "plot":
+        plots.draw(p, q)
         return
     if q["type"] == "diagram":
         diagrams.draw(p, q)

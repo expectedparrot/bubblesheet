@@ -32,3 +32,27 @@ survey = Survey([
 Consecutive questions with identical active instructions stay together in the original order. A shared prompt prints above the first part and repeats when another part starts on a new page. Each part has its own question name, number and key. The default is inline. For choice-only exams, `--no-questions` places the passage in the separate booklet. Include the whole context in a rubric review by leaving the instructions in the survey.
 
 `--shuffle-questions` moves entire sections. `--sample N` counts individual questions and draws only complete sections. If too few distinct sets exist the CLI reports the count. A general instruction left active over the whole exam creates one section. End it explicitly to resume independent shuffling.
+
+## Plot a point or draw a line
+
+Start with `QuestionDiagram` and a student-facing prompt. These paper formats return measurements in axis units. For unmeasured freehand drawings use [diagram templates](question-types.md#drawings-and-graphs) and a rubric instead.
+
+```json
+{
+  "bundle": {"format":"point","x":[-5,5],"y":[0,10]},
+  "constraint": {"format":"line","x":[0,10],"y":[0,10]}
+}
+```
+
+Each axis defaults to 0–10 with ten equal divisions. Students mark one small dark X or draw one straight line at least 3 cm long with a straightedge. Leave other work off the graph. The scanner estimates the X center or fits a straight line locally. It saves a PNG path in `graph_images` relative to the results directory, the original estimate in `raw_measurements`, and the reviewed value in `answer`. Check the crop if a mark is faint, repeated or ambiguous.
+
+Use a key like the following. A vertical line takes `{"x":3}`. Corrections use the same objects without tolerance.
+
+```json
+{
+  "bundle": {"x":-2,"y":4,"tolerance":0.2},
+  "constraint": {"slope":-0.5,"intercept":6,"tolerance":{"slope":0.05,"intercept":0.3}}
+}
+```
+
+A number sets the same absolute tolerance for every value. Each measurement must be within its tolerance. Defaults are 2% of the corresponding axis span for position, 5% of the y-span divided by the x-span for slope, and 3% of the y-span for intercept. Check tolerances on a practice scan, especially for steep lines. Near-vertical lines may need manual review.

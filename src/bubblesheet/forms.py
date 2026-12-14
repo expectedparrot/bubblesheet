@@ -107,7 +107,7 @@ def page_count(layout, sid):
 
 def original_indexes(q, marked):
     """Convert printed marks to original survey indexes, preserving uncertain answers."""
-    if marked is None or "option_order" not in q or q["type"] in series.TYPES | {"numerical", "digits"}:
+    if marked is None or "option_order" not in q or q["type"] in series.TYPES | {"numerical", "digits", "plot"}:
         return marked
     if q["type"] == "matrix":
         return marked

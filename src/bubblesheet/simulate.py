@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pymupdf
 
-from . import digits, fields, grids, series
+from . import digits, fields, grids, plots, series
 from .forms import printed_questions, on_page, page_count
 from .rulers import continuous
 
@@ -104,6 +104,24 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                     for i, line in enumerate(textwrap.wrap(text, 56)[:q["count"]]):
                         cv2.putText(img, line, (int(21*S), int((q["start"]+8+9*i)*S)),
                                     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.15, dark, 2, cv2.LINE_AA)
+                    continue
+                if q["type"] == "plot":
+                    left, top = plots.rect(q)
+                    xmin, xmax = q["bounds"]["x"]
+                    ymin, ymax = q["bounds"]["y"]
+                    def xy(u, v):
+                        return round((left+u*plots.WIDTH)*S), round((top+(1-v)*plots.PLOT_HEIGHT)*S)
+                    if q["plot"] == "point":
+                        u, v = rng.random(), rng.random()
+                        x, y = xy(u, v)
+                        for d in (-16, 16):
+                            cv2.line(img, (x-16, y-d), (x+16, y+d), dark, 3, cv2.LINE_AA)
+                        answer = dict(x=xmin+(xmax-xmin)*u, y=ymin+(ymax-ymin)*v)
+                    else:
+                        cv2.line(img, xy(.1,.8), xy(.9,.2), dark, 3, cv2.LINE_AA)
+                        slope = -.75*(ymax-ymin)/(xmax-xmin)
+                        answer = dict(slope=slope, intercept=ymin+.875*(ymax-ymin)-slope*xmin)
+                    truth[s["id"]][q["name"]] = {"marks": {k: round(v, 10) for k, v in answer.items()}, "kind": "clean"}
                     continue
                 if q["type"] == "diagram":
                     box = q["boxes"][0]
