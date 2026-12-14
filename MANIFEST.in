@@ -1,6 +1,7 @@
 include example/build_example.py example/survey.json example/key.json example/roster.json
 include skills/bubblesheet/SKILL.md
 include skills/bubblesheet/FIRST_RUN.md
+include skills/bubblesheet/WRITTEN_GRADING.md
 include START.html docs/cli.md docs/workflow.svg docs/logo.png docs/practice.png
 include example/quickstart/numerical-survey.json example/quickstart/numerical-key.json example/quickstart/numerical-rulers.json example/quickstart/numerical.pdf
 include example/quickstart/written-survey.json example/quickstart/written-lines.json example/quickstart/written-key.json example/quickstart/written-rubric.json

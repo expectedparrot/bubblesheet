@@ -144,7 +144,14 @@ These examples are available when you explicitly request a demo in a fresh folde
 
 You can [add space for calculations](docs/paper-options.md#show-your-work) below an objective question. Grade the final answer with the key and award separate credit for the method. For longer answers, choose how many lines to print and scan every page. BubbleSheet tracks missing pages and saves the answer areas locally.
 
-Supply your own transcripts or ask for [model transcription and grading](docs/cli.md#written-answers). Check the text against the scan before grading. Transcription sends selected crops through Expected Parrot. Rubric grading sends the prompt, rubric and transcript or drawing. Student work can contain identifying details. Approve each use before sending it, and review draft grades separately from answer-key scores.
+Supply your own transcripts or ask for [model transcription and grading](docs/cli.md#written-answers).
+These commands use EDSL jobs with image inputs. The agent can develop a scoring rubric from your
+prompt and learning objective, then return the transcript, score and criterion-level feedback.
+A grading request covers ordinary model costs without separate approval for every call; explicit
+budgets and approval conditions still apply. Selected crops, prompts and rubrics go through
+Expected Parrot and may contain identifying details. Check transcripts against the scan and
+review model grades separately from answer-key scores. Use `bubblesheet guide --written` for
+the full workflow and a custom EDSL job example.
 
 ### Optional pilots, only when requested
 
@@ -173,7 +180,10 @@ To use phone submissions, configure `EXPECTED_PARROT_API_KEY` in your agent's en
 
 ## Review and export
 
-When the reader flags a blank, faint mark, or multiple answers, your agent shows you the cropped image. You can confirm the answer, record a blank, or ask for a better scan. Treat scores as provisional while pages are missing or marks still need review.
+When the reader flags a blank, faint mark, or multiple answers, your agent inspects the saved
+crop. It records clear readings with an evidence note and asks you about genuinely ambiguous
+marks or a needed rescan. Correction history distinguishes agent interpretations from your
+decisions. Treat scores as provisional while pages are missing or marks still need review.
 
 | Ask your agent to show you | Where it lives in the exam folder |
 |---|---|

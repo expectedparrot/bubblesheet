@@ -76,4 +76,6 @@ Add `work_lines` to an objective item without a write-in. For example, `{"cost":
 2. Import a local solution with `transcribe --student ID --question cost --text-file steps.txt` or explicitly request vision transcription with `transcribe --model VISION_MODEL`. Verify equations against the crops. `results.json` keeps `work` separate from `answer`.
 3. Use a rubric like `{"cost":{"max_points":2,"criteria":"One point for the formula and one for substituting the values."}}`. Run `grade-written --question cost --rubric rubric.json --model MODEL`. The grader gets the prompt, applicable instructions, transcript and rubric. Keep method credit separate from the objective point until you review the draft in `written-grades.csv`.
 
-Model commands send selected material through Expected Parrot. Get approval first. [Review and correct transcripts](cli.md#written-answers) before grading.
+Model commands send selected material through Expected Parrot. A grading request covers ordinary
+transcription and grading costs; respect explicit spending and approval conditions.
+[Review and correct transcripts](cli.md#written-answers) before grading.

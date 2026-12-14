@@ -234,15 +234,14 @@ class PrintUploadTest(unittest.TestCase):
                         self.assertGreater(bounds.y0, page.rect.height - 22 * 72 / 25.4)
                         self.assertGreater(bounds.x0, 19 * 72 / 25.4)
                         self.assertLess(bounds.x1, 37 * 72 / 25.4)
-                        # The supplied black artwork prints light gray, rather than
-                        # adding dark features that could compete with scan markers.
+                        # Keep the supplied artwork black, with its bounds safely
+                        # outside the response areas and scan markers.
                         pixels = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
                         scale = 200 / 72
                         ink = min(pixels.pixel(x, y)[0]
                                   for y in range(int(bounds.y0 * scale), int(bounds.y1 * scale))
                                   for x in range(int(bounds.x0 * scale), int(bounds.x1 * scale)))
-                        self.assertGreater(ink, 160)
-                        self.assertLess(ink, 220)
+                        self.assertLess(ink, 40)
             reading = self.command("read", str(submission))
             self.assertEqual(reading["students_read"], len(self.students))
             self.assertFalse(reading["students_missing_or_incomplete"])
@@ -252,6 +251,74 @@ class PrintUploadTest(unittest.TestCase):
         self.assertEqual(guide, self.command("guide", "--exam")["instructions"])
         self.assertIn("Default: completed exams are uploaded", guide)
         self.assertIn("Do not propose or run rehearsals", guide)
+
+    def test_correction_sources_preserve_review_history(self):
+        pr = self.project
+        self.command("build-sheets")
+        self.command("read", str(pr.path("sheets", "sheets.pdf")))
+        self.command("correct", "--student", "01", "--question", "1", "--answer", "B",
+                     "--source", "agent", code=5)
+        self.assertFalse(pr.path("grading", "correction-history.json").exists())
+        data = self.command("correct", "--student", "01", "--question", "1", "--answer", "B",
+                            "--source", "agent", "--note", "One clearly filled B; neighbors empty.")
+        self.assertEqual(data["recorded"]["source"], "agent")
+        history = pr.load("grading", "correction-history.json")
+        self.assertEqual(history[0]["source"], "agent")
+        self.assertEqual(history[0]["answer"], "B")
+        self.assertIsNotNone(history[0]["reader_issue"])
+        self.command("correct", "--student", "01", "--question", "1", "--answer", "A")
+        history = pr.load("grading", "correction-history.json")
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[1]["source"], "instructor")
+        self.assertEqual(history[1]["previous_answer"], "B")
+        self.command("grade")
+        self.assertEqual(pr.load("results", "results.json")[0]["answer"]["q0"], "One")
+        self.assertEqual(pr.load("grading", "correction-history.json"), history)
+
+    def test_missing_model_provider_has_actionable_error(self):
+        from bubblesheet import writing
+        from bubblesheet.envelope import BubbleError
+        with patch("edsl.Model", side_effect=ModuleNotFoundError("No module named 'anthropic'")):
+            with self.assertRaises(BubbleError) as caught:
+                writing.ask("example-model", "Transcribe", {})
+        self.assertEqual(caught.exception.code, "MODEL_DEPENDENCY_ERROR")
+        self.assertIn("edsl[inference]==", caught.exception.suggestion)
+        self.assertIn("without --force", caught.exception.suggestion)
+
+    def test_written_guide_job_runs_offline_with_images_and_memory(self):
+        from edsl import Jobs, Model
+        from PIL import Image
+        pr = self.project
+        pr.path("results").mkdir()
+        Image.new("RGB", (50, 30), "white").save(pr.path("results", "part.png"))
+        pr.save([dict(student_id="JH", question_name="essay", prompt="Explain opportunity cost.",
+                      missing_pages=[], parts=[dict(image="part.png"), dict(image="part.png")])],
+                "results", "written.json")
+        pr.save({"essay": {"max_points": 10, "criteria": "Concept 3; application 4; explanation 3."}}, "rubric.json")
+        guide = self.command("guide", "--written")["instructions"]
+        code = guide.split("```python\n", 1)[1].split("```", 1)[0]
+        code = code.replace('project = Path("exams/unit4")', f"project = Path({str(pr.root)!r})")
+        model = Model("test", canned_response={"transcript": "Our alternative is studying.",
+                                               "points": "7", "feedback": "Concept 2/3; application 3/4; explanation 2/3."})
+        run = Jobs.run
+
+        def offline(job, **kwargs):
+            self.assertEqual(kwargs["remote_inference_results_visibility"], "private")
+            self.assertEqual(job.scenarios[0]["page_1"].suffix, "png")
+            self.assertEqual(job.scenarios[0]["page_2"].suffix, "png")
+            return run(job, disable_remote_inference=True, cache=False,
+                       disable_remote_cache=True, stop_on_exception=True)
+
+        namespace = {}
+        with patch.object(Jobs, "run", offline), patch("edsl.Model", return_value=model), redirect_stdout(StringIO()):
+            exec(compile(code, "WRITTEN_GRADING.md", "exec"), namespace)
+        result = namespace["results"][0]
+        self.assertEqual(result.answer["points"], 7)
+        prompts = str(result["prompt"])
+        self.assertIn("Our alternative is studying.", prompts)
+        self.assertIn("Explain opportunity cost.", prompts)
+        self.assertEqual(namespace["survey"].memory_plan["feedback"], ["transcript", "points"])
+        self.assertTrue(pr.path("grading", "grading_results.ep").is_file())
 
     def test_personal_links(self):
         import numpy as np
@@ -572,6 +639,15 @@ class PrintUploadTest(unittest.TestCase):
             edited.write_text("Instructor transcript")
             self.command("transcribe", "--student", "01", "--question", "long", "--text-file", str(edited))
             self.assertNotIn("grade", pr.load("results", "written.json")[-1])
+            edited.write_text("Our revised transcript")
+            self.command("transcribe", "--student", "01", "--question", "long", "--text-file", str(edited),
+                         "--source", "agent", code=5)
+            self.command("transcribe", "--student", "01", "--question", "long", "--text-file", str(edited),
+                         "--source", "agent", "--note", "The crop clearly says our.")
+            revised = pr.load("results", "written.json")[-1]
+            self.assertEqual(revised["transcription_source"], "agent")
+            self.assertEqual(revised["transcription_note"], "The crop clearly says our.")
+            self.assertEqual(revised["text"], "Our revised transcript")
             self.assertEqual(ask.call_count, 1)
         self.command("read", sheet["files"]["sheets"])
         self.assertTrue(all(r["text"] is None for r in pr.load("results", "written.json")))

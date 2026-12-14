@@ -10,7 +10,8 @@ later session (or another agent) can pick up from whatever is on disk.
   upload/             upload_survey.ep/json (file collection), agent_list.json, links.csv (sensitive)
   uploads/            photos fetched from the upload survey (or copied in by hand), manifest.json
   results/            raw.json, responses.csv, results.json, review.csv, missing.csv, problems.csv, ...
-  corrections.json    instructor-confirmed answers for reviewed items
+  corrections.json    reviewed answers (instructor or agent)
+  grading/correction-history.json    correction sources, evidence and prior answers
 """
 import csv
 import json
@@ -128,7 +129,7 @@ class Project:
             if not s["upload_survey_built"]:
                 steps.append("bubblesheet build-upload-survey  (EP Humanize is the default collection route)")
             elif not s["upload_survey_deployed"]:
-                steps.append("bubblesheet deploy  (needs an Expected Parrot API key; ask the instructor first)")
+                steps.append("bubblesheet deploy  (needs an Expected Parrot API key; proceed when authorized)")
             elif not s["photos_in_uploads"]:
                 steps.append("after students have uploaded: bubblesheet fetch")
             if s["photos_in_uploads"]:

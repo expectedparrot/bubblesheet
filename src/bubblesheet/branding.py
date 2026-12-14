@@ -14,14 +14,13 @@ def logo():
 
 
 def draw_brand(c, left_mm, baseline_mm):
-    """Draw the supplied logo unchanged, scaled and faded, beside the website."""
+    """Draw the supplied black-and-white logo unchanged beside the website."""
     picture = logo()
     width, height = picture.getSize()
     c.saveState()
-    c.setFillAlpha(0.3)
+    c.setFillAlpha(1)
     c.drawImage(picture, left_mm * mm, (baseline_mm - 1) * mm,
                 width=8 * mm, height=8 * height / width * mm)
-    c.setFillAlpha(1)
     c.setFillGray(0.5)
     c.setFont("Helvetica", 7)
     c.drawString((left_mm + 10) * mm, baseline_mm * mm, "expectedparrot.com")

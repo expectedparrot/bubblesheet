@@ -15,7 +15,11 @@ Run `bubblesheet guide` and follow [the exam workflow](SKILL.md).
    **Exam / page ID — Do not scan** is at the upper right. Draft approval covers content only.
 6. Each student opens one link, attaches every numbered answer page in its matching
    upload field, and submits once. Skip spacers and question-only handouts.
-7. Fetch, read, review uncertain marks with the instructor, and grade.
+7. Fetch and read. Inspect flagged crops, record clear interpretations with
+   `correct --source agent --note`, and ask about genuinely ambiguous marks.
+8. For writing, develop or use the rubric and run EDSL transcription and grading jobs.
+   Run `bubblesheet guide --written` for the complete workflow. A grading request includes
+   ordinary model costs; do not require separate quotes for each paid step unless requested.
 
 Do not steer the instructor into a rehearsal, simulation, or pilot. Those tools are
 available only when explicitly requested, and are never prerequisites for an exam.

@@ -1,6 +1,7 @@
 """Local handwriting crops, durable transcripts, and optional rubric-based scoring."""
 import csv
 from hashlib import sha256
+from importlib.metadata import version
 import json
 import math
 from pathlib import Path
@@ -167,6 +168,12 @@ def ask(model, task, payload, image=None):
         if not isinstance(data, dict):
             raise ValueError
         return data
+    except ImportError as exc:
+        raise BubbleError("MODEL_DEPENDENCY_ERROR", "An EDSL model provider component is missing. Completed work is saved.",
+                          suggestion="In the same Python environment that runs bubblesheet, install the inference "
+                                     f"extra for the installed EDSL version: python -m pip install 'edsl[inference]=={version('edsl')}'. "
+                                     "Then retry the same command without --force.",
+                          exit_code=EXIT_REMOTE) from exc
     except Exception as exc:
         raise BubbleError("MODEL_ERROR", f"EDSL request or JSON response failed ({type(exc).__name__}). "
                           "Check the model, Expected Parrot credentials and response format. Completed work is saved.",
@@ -192,6 +199,8 @@ def transcribe(pr, args):
     pool = {q["name"]: q for q in pr.layout()["questions"]}
     if args.text_file and not (args.student and args.question):
         invalid("Use --student ID and --question NAME with --text-file.")
+    if args.text_file and args.source == "agent" and not (args.note or "").strip():
+        invalid("Agent transcript edits require --note describing the visual evidence.")
     changed = 0
     for r in selected:
         if r.get("type") == "diagram":
@@ -214,7 +223,7 @@ def transcribe(pr, args):
                 except ValueError as exc:
                     invalid(f"Invalid field transcript: {exc}")
                 for part, value in zip(r["parts"], parts):
-                    part.update(transcript=value, model="instructor")
+                    part.update(transcript=value, model=args.source)
         else:
             if r.get("unused") and not args.force and not args.question:
                 continue
@@ -242,7 +251,9 @@ def transcribe(pr, args):
             text = json.dumps(r["answer"], ensure_ascii=False)
         if r["text"] != text:
             r.pop("grade", None)
-        r.update(text=text, transcription_model=args.model or "instructor")
+        r.update(text=text, transcription_model=args.model or args.source,
+                 transcription_source="model" if args.model else args.source,
+                 transcription_note=None if args.model else args.note)
         changed += 1
         save(out, rows)
     return changed

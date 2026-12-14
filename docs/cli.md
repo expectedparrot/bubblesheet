@@ -33,7 +33,10 @@ in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 Choose a new project directory for every exam. EP Humanize collection is the default. The exam `survey.ep` and collection `upload/upload_survey.ep` are distinct surveys. For local scans, omit `deploy` and `fetch` and pass the scan or directory to `read`. For uploads, keep any manually collected files outside `uploads/` because `fetch` clears that directory before downloading.
 
-Use the following commands one step at a time. Only use `correct` with an instructor-confirmed decision for that printed item.
+Use the following commands one step at a time. Inspect flagged crops before using `correct`.
+Record clear visual interpretations with `--source agent --note 'evidence'`; ask the instructor
+only about unresolved ambiguity. Use `--source instructor` for answers they supply. Sources,
+notes, prior answers and reader issues are saved in `grading/correction-history.json`.
 
     bubblesheet setup   --project exams/unit3 --survey survey.ep --roster roster.csv --key key.json --title "Unit 3 Quiz"
     bubblesheet deploy  --project exams/unit3        # publish the upload survey (Expected Parrot API key)
@@ -59,7 +62,7 @@ Use the following commands one step at a time. Only use `correct` with an instru
 | `check-photo FILE` | usable / retake verdict for one photo | no |
 | `read [INPUT...]` | read `uploads/` (or scans), apply corrections and key, write `results/` | no |
 | `review` | list uncertain answers with image paths | no |
-| `correct` | record an instructor-confirmed answer and regrade | no |
+| `correct` | record a reviewed answer, its source and evidence, then regrade | no |
 | `grade` | re-run reporting after a key or correction change, without re-reading images | no |
 | `transcribe` | store text from handwriting crops or a local text file | only with `--model` |
 | `grade-written` | request rubric scores on transcripts or diagram crops | yes |
@@ -153,7 +156,17 @@ The reader saves cropped PNGs under `results/writing/`. Each entry in `results/w
 
 ### Transcribe and check the text
 
-Run the following commands only when you approve the data transfer and cost. Configure `EXPECTED_PARROT_API_KEY`. EDSL runs private jobs via Expected Parrot. Transcription sends one cropped image per part, excluding page headers. Students can write identifying information in the answer itself. Grading is a separate call per answer with the prompt, rubric and saved text. Neither call needs the roster.
+A grading request covers the ordinary paid transcription and grading calls; separate per-call
+quotes or approvals are unnecessary. Honor explicit budgets, local-only constraints and per-step
+approval requirements. Ask before unusually expensive work or a material expansion of scope.
+Configure `EXPECTED_PARROT_API_KEY`. EDSL runs private jobs via Expected Parrot. Transcription
+sends one cropped image per part, excluding page headers. Students can write identifying
+information in the answer itself. Grading is a separate call per answer with the prompt, rubric
+and saved text. Neither call needs the roster.
+
+Run `bubblesheet guide --written` for rubric development, provider dependency setup, and a
+[three-step image-based EDSL job](../skills/bubblesheet/WRITTEN_GRADING.md): transcribe, score,
+then explain each criterion. The built-in commands already use EDSL `FileStore` image inputs.
 
     bubblesheet transcribe --project exams/unit4 --model gpt-4.1-mini
     bubblesheet status --project exams/unit4
@@ -164,9 +177,17 @@ Review the text against the ordered images, especially blank answers, `[illegibl
 
 The updated text appears in `results/written.json`, `results/results.json` and `results/responses.csv`. Editing a transcript invalidates its prior draft grade. Original crops remain available.
 
-### Apply a rubric later
+Add `--source agent --note 'visual evidence'` for an agent's transcript edit. The default source
+is `instructor`; `results/written.json` records the source and note.
 
-Use JSON keyed by original question name. Each entry needs a positive maximum and written criteria. You can grade just the questions listed.
+### Develop and apply a rubric
+
+Use the instructor's rubric or develop one from the prompt and learning objective. Specify
+criterion points, partial credit, acceptable alternatives and whole versus fractional scores.
+Show it with the exam draft for feedback. When grading is delegated, proceed with stated
+reasonable assumptions and ask about material missing policy. Use JSON keyed by original
+question name. Each entry needs a positive maximum and written criteria. You can grade just
+the questions listed.
 
 ```json
 {"example": {"max_points": 3, "criteria": "One point each for the forgone earnings, the $60 calculation, and explaining the cost of time."}}
@@ -175,6 +196,12 @@ Use JSON keyed by original question name. Each entry needs a positive maximum an
     bubblesheet grade-written --project exams/unit4 --rubric rubric.json --model gpt-4.1-mini
 
 Review `results/written-grades.csv` and the model, rubric, points and feedback in `results/written.json`. These are draft scores. The answer-key total excludes written questions. Changing the rubric or grading model reruns the affected grading calls without another transcription.
+
+Check criterion totals and whole-point requirements against the explanation. Draft labeling does
+not require instructor confirmation of every score. Import obvious transcript fixes and rerun
+grading; ask about consequential illegibility. Missing provider components produce
+`MODEL_DEPENDENCY_ERROR` with an installation command for the current EDSL version. Install in
+the same environment, then retry without `--force` to preserve completed work.
 
 Both model commands accept `--student ID` and `--question NAME` to narrow the run. Completed work is reused unless you pass `--force`. A forced transcription may replace instructor edits. Protect the whole project, including transcripts and crops.
 
@@ -213,7 +240,7 @@ For per-question settings, supply `--rulers rulers.json` to `setup` or `import-s
 | `ruler_step` | Tick spacing must divide the range into 1 to 25 equal intervals. Whole-number bounds spanning 2 to 25 units default to unit spacing. Other ranges default to 20 intervals. |
 | `ruler_decimals` | Optionally round continuous answers to 0–12 decimal places before grading. Halfway values round away from zero. Results stay within the bounds. Extra digits do not increase scan accuracy. |
 
-The reader saves unrounded positions in `results/results.json` under `raw_measurements`, including when a correction changes the final answer. The `answer` field and `results/responses.csv` show the reported value. Blanks, multiple marks and uncertain Xs go to review. Confirm a measured value with `correct --student D01 --question 4 --answer 37.5`, or use `--answer -` for a blank. On a snapped question, confirm a tick value.
+The reader saves unrounded positions in `results/results.json` under `raw_measurements`, including when a correction changes the final answer. The `answer` field and `results/responses.csv` show the reported value. Blanks, multiple marks and uncertain Xs go to review. After inspecting a clear mark, record a measured value with `correct --student D01 --question 4 --answer 37.5 --source agent --note 'Single mark halfway between 35 and 40'`, or use `--answer -` for a visibly blank response. On a snapped question, use a printed tick value. Ask about multiple plausible marks or uncertainty that spans a grading boundary; do not round toward the answer key.
 
 The answer key controls grading separately. With one decimal place, a reading of 38.46 reports 38.5. A key of `{"percentage": {"value": 37.5, "tolerance": 1}}` accepts that answer because the bounds are inclusive. A bare number requires equality. Use rounding or tolerance for continuous answers to accommodate measurement error. To revise tolerance, import the updated key and run `grade`. Keep the original layout for prior sheets. Older tick-only layouts retain their original interpretation.
 

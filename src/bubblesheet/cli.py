@@ -11,6 +11,7 @@ Every invocation prints exactly one JSON envelope on stdout.
 import argparse
 import contextlib
 import csv
+from datetime import datetime, timezone
 import json
 import shutil
 import sys
@@ -38,11 +39,11 @@ COMMANDS = [
     ("check-photo", "Accept / retake verdict for a single photo."),
     ("read", "Read photos or scans, apply corrections and the key, write results/."),
     ("review", "List answers the reader was unsure about (with image paths)."),
-    ("correct", "Record an instructor-confirmed answer for one reviewed item and regrade."),
+    ("correct", "Record a reviewed answer with its source and regrade."),
     ("preflight", "Pilot the exam with synthetic EDSL agents. With --model, sends exam content and profiles to Expected Parrot."),
     ("export-edsl", "Regenerate native EDSL Results locally in results/responses.ep."),
     ("grade", "Re-run reporting from the last read (after import-key or corrections). No images re-read."),
-    ("transcribe", "Transcribe local handwriting crops via an EDSL vision model or import instructor text."),
+    ("transcribe", "Transcribe local handwriting crops via an EDSL vision model or import reviewed text."),
     ("grade-written", "Score transcripts or diagram crops against a rubric with an EDSL model. Returns draft scores for review."),
     ("status", "Where the project stands and what to do next."),
     ("simulate", "Testing only: fake a stack of scans or phone photos with known answers and score the reader on them."),
@@ -88,7 +89,7 @@ def cmd_status(a, pr):
 
 
 def cmd_guide(a, pr):
-    guide = "SKILL.md"
+    guide = "WRITTEN_GRADING.md" if a.written else "SKILL.md"
     instructions = resources.files("bubblesheet.guides").joinpath(guide).read_text(encoding="utf-8")
     return {"version": __version__, "instructions": instructions}, []
 
@@ -404,7 +405,7 @@ def cmd_build_upload_survey(a, pr):
             "note": "This separate collection survey contains file uploads, not exam questions. "
                     "Use one personal link, upload each numbered answer page to its matching field, "
                     "and submit once after attaching all pages. Skip duplex spacers and question-only handouts.",
-            "next_steps": ["bubblesheet deploy  (publishes on Expected Parrot; confirm with the instructor first)"]}, []
+            "next_steps": ["bubblesheet deploy  (publishes on Expected Parrot; proceed when authorized)"]}, []
 
 
 def cmd_deploy(a, pr):
@@ -497,7 +498,7 @@ def _report(pr, raw, require_edsl=False):
         warnings.append(f"Native EDSL export unavailable: {reason}")
     nxt = []
     if summary["answers_needing_review"]:
-        nxt.append("bubblesheet review  (show each image to the instructor; use correct for marks or transcribe --text-file for handwriting)")
+        nxt.append("bubblesheet review  (inspect crops; resolve clear marks with correct --source agent --note; ask the instructor about ambiguous marks)")
     if summary["students_missing_or_incomplete"]:
         nxt.append("pull the paper sheets of students_missing_or_incomplete, scan or photograph them, "
                    "add the files to uploads/ and run read again")
@@ -566,13 +567,19 @@ def cmd_review(a, pr):
         review = [r for r in review if r["student_id"] == a.student]
     total = len(review)
     return {"pending": total, "showing": min(total, a.limit), "items": review[:a.limit],
-            "how_to_resolve": "Show the instructor each image. Record what they decide with: bubblesheet correct "
-                              "--student ID --question N --answer B   (A+C for several, 1775 for a ruler, JSON for grids, plots or linked rulers, - for blank). Use transcribe --text-file for handwriting.",
+            "how_to_resolve": "Inspect each saved crop. Resolve a clear mark with bubblesheet correct "
+                              "--student ID --question N --answer B --source agent --note 'visual evidence'. "
+                              "Ask the instructor only when the evidence is ambiguous; use --source instructor for their answer. "
+                              "Use A+C for several, a number for a ruler, JSON for grids, plots or linked rulers, - for blank. "
+                              "Use transcribe --text-file for handwriting.",
             "next_steps": ["bubblesheet correct ..."] if total else ["nothing to review"]}, warnings
 
 
 def cmd_correct(a, pr):
     from . import reader
+    if a.source == "agent" and not (a.note or "").strip():
+        raise BubbleError("VALIDATION_ERROR", "Agent corrections require --note describing the visual evidence.",
+                          exit_code=EXIT_VALIDATION)
     layout = pr.layout()
     raw = pr.load("results", "raw.json", required="Run: bubblesheet read")
     if raw["form_id"] != layout["survey_id"]:
@@ -606,13 +613,21 @@ def cmd_correct(a, pr):
         raise BubbleError("VALIDATION_ERROR", f"question {q['number']} is choose-one", exit_code=EXIT_VALIDATION)
     was_flagged = q["name"] in raw["issues"][a.student]
     corrections = pr.load(pr.corrections_file(layout), default={})
+    history = pr.load("grading", "correction-history.json", default=[])
+    history.append(dict(timestamp=datetime.now(timezone.utc).isoformat(), form_id=layout["survey_id"],
+                        student_id=a.student, question_name=q["name"], answer=a.answer,
+                        previous_answer=corrections.get(f"{a.student}|{q['name']}"),
+                        source=a.source, note=a.note, reader_issue=raw["issues"][a.student].get(q["name"])))
+    pr.save(history, "grading", "correction-history.json")
     corrections[f"{a.student}|{q['name']}"] = a.answer
     pr.save(corrections, pr.corrections_file(layout))
     summary, _, warnings = _report(pr, raw)
     if not was_flagged:
         warnings.append("this answer was not flagged for review; it has been overridden anyway")
     return {"recorded": {"student_id": a.student, "question": q["number"], "question_name": q["name"],
-                         "answer": reader.letters(q, idx) or "(blank)", "was_flagged": was_flagged},
+                         "answer": reader.letters(q, idx) or "(blank)", "was_flagged": was_flagged,
+                         "source": a.source, "note": a.note},
+            "correction_history": str(pr.path("grading", "correction-history.json")),
             "answers_still_needing_review": summary["answers_needing_review"],
             "next_steps": summary["next_steps"]}, warnings
 
@@ -725,7 +740,10 @@ def build_parser():
         sp.add_argument("--no-handout", action="store_true", help="Skip generating the separate questions.pdf.")
 
     add("commands", cmd_commands)
-    add("guide", cmd_guide).add_argument("--exam", action="store_true", help="Show instructions for a real exam.")
+    sp = add("guide", cmd_guide)
+    guide_kind = sp.add_mutually_exclusive_group()
+    guide_kind.add_argument("--exam", action="store_true", help="Show instructions for a real exam.")
+    guide_kind.add_argument("--written", action="store_true", help="Show rubric development and image-based EDSL grading jobs.")
     demo = sub.add_parser("demo", help=summaries["demo"], description=summaries["demo"])
     demo.add_argument("--project", default="exams/first-run", help="New folder for the practice exam.")
     demo.add_argument("--inline-bubbles", action="store_true", help="Print each bubble beside its answer choice.")
@@ -793,6 +811,9 @@ def build_parser():
             source = sp.add_mutually_exclusive_group(required=True)
             source.add_argument("--model", help="EDSL vision model. Sends writing crops via Expected Parrot.")
             source.add_argument("--text-file", help="Local UTF-8 transcript for --student and --question.")
+            sp.add_argument("--source", choices=("instructor", "agent"), default="instructor",
+                            help="Who reviewed an imported --text-file transcript.")
+            sp.add_argument("--note", help="Evidence for a transcript edit; required with --text-file --source agent.")
         else:
             sp.add_argument("--model", required=True, help="EDSL model. Sends prompt, rubric and transcript or diagram crop via Expected Parrot.")
             sp.add_argument("--rubric", required=True, help="JSON of criteria and max_points per written question name.")
@@ -803,6 +824,9 @@ def build_parser():
     sp.add_argument("--student", required=True)
     sp.add_argument("--question", required=True, help="question number or question_name")
     sp.add_argument("--answer", required=True, help="B, A+C, ruler value, JSON for grids, plots or linked rulers, or - for blank")
+    sp.add_argument("--source", choices=("instructor", "agent"), default="instructor",
+                    help="Who resolved the mark; recorded in correction history.")
+    sp.add_argument("--note", help="Evidence for the correction; required for agent reviews.")
     sp = add("simulate", cmd_simulate)
     sp.add_argument("--phone", action="store_true")
     sp.add_argument("--skip", type=int, default=1)
