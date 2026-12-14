@@ -1,0 +1,121 @@
+{
+ "questions": [
+  {
+   "name": "budget",
+   "text": "Mia has $20. Apples cost $2 each and oranges cost $4 each.",
+   "edsl_class_name": "Instruction",
+   "preamble": "You were given the following instructions:",
+   "edsl_version": "1.0.9"
+  },
+  {
+   "question_name": "change",
+   "question_text": "How many dollars remain after buying 3 apples and 2 oranges?",
+   "min_value": 0,
+   "max_value": 20,
+   "question_type": "numerical",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "basket",
+   "question_text": "Plot the basket of 3 apples (x) and 2 oranges (y).",
+   "question_type": "diagram",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "terms",
+   "question_text": "Match each quantity to its meaning.",
+   "question_items": [
+    "Mia's budget",
+    "Price of one orange",
+    "Price of one apple"
+   ],
+   "question_options": [
+    "$2",
+    "$4",
+    "$20"
+   ],
+   "option_labels": {},
+   "question_type": "matrix",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "constraint",
+   "question_text": "Draw the budget line for apples (x) and oranges (y).",
+   "question_type": "diagram",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "keep": [],
+   "drop": [
+    "budget"
+   ],
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "ChangeInstruction"
+  }
+ ],
+ "memory_plan": {
+  "survey_question_names": [
+   "change",
+   "basket",
+   "terms",
+   "constraint"
+  ],
+  "survey_question_texts": [
+   "How many dollars remain after buying 3 apples and 2 oranges?",
+   "Plot the basket of 3 apples (x) and 2 oranges (y).",
+   "Match each quantity to its meaning.",
+   "Draw the budget line for apples (x) and oranges (y)."
+  ],
+  "data": {}
+ },
+ "rule_collection": {
+  "question_name_to_index": {
+   "change": 0,
+   "basket": 1,
+   "terms": 2,
+   "constraint": 3
+  },
+  "rules": [
+   {
+    "current_q": 0,
+    "expression": "True",
+    "next_q": 1,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 1,
+    "expression": "True",
+    "next_q": 2,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 2,
+    "expression": "True",
+    "next_q": 3,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 3,
+    "expression": "True",
+    "next_q": 4,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   }
+  ],
+  "num_questions": 4
+ },
+ "question_groups": {},
+ "edsl_version": "1.0.9",
+ "edsl_class_name": "Survey"
+}

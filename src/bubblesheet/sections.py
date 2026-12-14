@@ -52,6 +52,15 @@ def sample(pool, students, config, rng_for):
     """Count subsets by question count, then unrank distinct draws without splitting a section."""
     units = groups(pool)
     k = config["sample"] or len(pool)
+    if k == len(pool):
+        forms = {}
+        for student in students:
+            sid = student["id"]
+            selected = units.copy()
+            if config["shuffle_questions"]:
+                rng_for(sid, "questions").shuffle(selected)
+            forms[sid] = [i for unit in selected for i in unit]
+        return forms
     counts = [[0]*(k+1) for _ in range(len(units)+1)]
     counts[-1][0] = 1
     for i in reversed(range(len(units))):

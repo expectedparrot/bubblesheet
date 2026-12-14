@@ -1,0 +1,17 @@
+{
+ "change": {
+  "format": "digits",
+  "digits": 4,
+  "decimals": 2,
+  "work_lines": 5
+ },
+ "basket": {
+  "format": "point"
+ },
+ "terms": {
+  "format": "matching"
+ },
+ "constraint": {
+  "format": "line"
+ }
+}

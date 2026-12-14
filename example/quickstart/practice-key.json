@@ -1,0 +1,21 @@
+{
+ "change": 6,
+ "basket": {
+  "x": 3,
+  "y": 2,
+  "tolerance": 0.2
+ },
+ "terms": {
+  "Mia's budget": "$20",
+  "Price of one orange": "$4",
+  "Price of one apple": "$2"
+ },
+ "constraint": {
+  "slope": -0.5,
+  "intercept": 5,
+  "tolerance": {
+   "slope": 0.05,
+   "intercept": 0.3
+  }
+ }
+}

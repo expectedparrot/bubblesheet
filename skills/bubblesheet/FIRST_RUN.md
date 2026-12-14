@@ -8,6 +8,8 @@ Introduce BubbleSheet as a tool created by Expected Parrot and show the installe
 
 ## 2. Make three versions
 
+For a multi-part problem, use `bubblesheet demo --problem-set --project exams/budget`. Show the repeated shared instruction, digit entry and work box, the matching matrix and both graphs. Run the local practice scan when ready. Show `graph_images`, the estimated coordinates and the work crops. Explain the separate method rubric. This demo uses three pages per student.
+
 For a tour of the 14 additional paper types, run `bubblesheet demo --all-types --project exams/coffee` in a new folder. Show the coffee market PDF, the key and the practice rubric. Explain which items are ungraded. After the instructor is ready, use `simulate --skip 0 --seed 42` and `read` on the practice scan. Compare matrix row credit, rank order, ruler totals and the local handwriting and drawing crops. Keep model calls outside this local tour.
 
 For written practice, run `bubblesheet demo --written --project exams/writing` in a new folder. Show the one-line response, six-line answer, multi-page essay and practice rubric. Run `simulate --skip 0` and `read` on that project's practice scan. Inspect the ordered crop paths in `results/written.json`. For a fully local example, save a fictional response as UTF-8 and use `transcribe --student D01 --question term --text-file FILE`. Show the stored text and stop here. Model transcription and grading are separate paid steps outside the local tour.

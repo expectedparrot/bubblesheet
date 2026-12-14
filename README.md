@@ -55,6 +55,14 @@ Use only fictional data. Don't publish anything or ask for an API key.
 
 With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
 
+### Try a multi-part problem set
+
+[Preview the three-page exam](example/quickstart/practice.pdf) · [Set up paper formats](docs/paper-options.md)
+
+Ask your agent to run `bubblesheet demo --problem-set --project exams/budget`. One EDSL `Instruction` gives students a household budget and two prices. They bubble an exact dollar amount, show their calculations, plot a basket, match prices and draw the budget line. The shared information repeats on each page.
+
+BubbleSheet reads the digits, matches, point and straight line locally. You set the graph tolerances. For partial credit, review the saved calculations and optionally grade them with a separate rubric.
+
 ### Try 14 more EDSL question types
 
 [See the four-page coffee market exam](example/quickstart/types.pdf) · [Question types and answer formats](docs/question-types.md)

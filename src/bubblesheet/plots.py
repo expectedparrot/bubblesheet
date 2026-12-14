@@ -67,7 +67,7 @@ def validate(q, data, key=False):
                 raise ValueError(f"{k} is outside the graph")
     if not key:
         return result
-    dx, dy = [b-a for a, b in q["bounds"].values()]
+    dx, dy = [q["bounds"][k][1] - q["bounds"][k][0] for k in ("x", "y")]
     default = {"x": dx*.02, "y": dy*.02, "slope": .05*dy/dx, "intercept": .03*dy}
     tolerance = data.get("tolerance", {k: round(default[k], 12) for k in names})
     if isinstance(tolerance, dict) and set(tolerance) != set(names):
@@ -125,6 +125,8 @@ def read(dark, q, px):
             return None, "line too short or not straight", []
         x, y = [xmin, ymax] + center*scale
         vx, vy = axes[0]
+        if np.any(center < -1) or np.any(center > [WIDTH+1, PLOT_HEIGHT+1]):
+            return None, "line outside graph", []
         if abs(vx) < .01:
             result = {"x": np.clip(x, xmin, xmax)}
         elif abs(vx) < .04:

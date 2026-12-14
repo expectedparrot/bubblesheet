@@ -101,7 +101,11 @@ def cmd_demo(a, pr):
                           exit_code=EXIT_VALIDATION)
     inputs = resources.files("bubblesheet.quickstart")
     with contextlib.ExitStack() as stack:
-        if a.all_types:
+        if a.problem_set:
+            config = stack.enter_context(resources.as_file(inputs.joinpath("practice-options.json")))
+            args = ["setup", "--title", "Consumer choice / Budget constraints", "--no-handout",
+                    "--paper-options", str(config)]
+        elif a.all_types:
             config = stack.enter_context(resources.as_file(inputs.joinpath("types-diagrams.json")))
             args = ["setup", "--title", "Coffee markets and consumer choice", "--no-handout", "--diagrams", str(config)]
         elif a.written:
@@ -113,15 +117,15 @@ def cmd_demo(a, pr):
         else:
             args = ["setup", "--title", "Marketplace Economics", "--sample", "5", "--seed", "42",
                     "--shuffle-questions", "--shuffle-options", "--inline-bubbles" if a.inline_bubbles else "--include-questions"]
+        prefix = ("practice-" if a.problem_set else "types-" if a.all_types else
+                  "written-" if a.written else "numerical-" if a.numerical else "")
         for name in ("survey", "roster", "key"):
-            prefix = "types-" if a.all_types else "written-" if a.written else "numerical-" if a.numerical else ""
-            if name == "roster":
-                prefix = ""
-            path = stack.enter_context(resources.as_file(inputs.joinpath(prefix + name + ".json")))
+            filename = ("" if name == "roster" else prefix) + name + ".json"
+            path = stack.enter_context(resources.as_file(inputs.joinpath(filename)))
             args.extend(["--" + name, str(path)])
         data, warnings = cmd_setup(build_parser().parse_args(args), pr)
-        if a.written or a.all_types:
-            source = "types-rubric.json" if a.all_types else "written-rubric.json"
+        if a.written or a.all_types or a.problem_set:
+            source = prefix + "rubric.json"
             rubric = json.loads(inputs.joinpath(source).read_text(encoding="utf-8"))
             data["practice_rubric"] = pr.save(rubric, "rubric.json")
         if a.written:
@@ -489,7 +493,7 @@ def cmd_review(a, pr):
     total = len(review)
     return {"pending": total, "showing": min(total, a.limit), "items": review[:a.limit],
             "how_to_resolve": "Show the instructor each image. Record what they decide with: bubblesheet correct "
-                              "--student ID --question N --answer B   (A+C for several, 1775 for a ruler, JSON for grids or linked rulers, - for blank). Use transcribe --text-file for handwriting.",
+                              "--student ID --question N --answer B   (A+C for several, 1775 for a ruler, JSON for grids, plots or linked rulers, - for blank). Use transcribe --text-file for handwriting.",
             "next_steps": ["bubblesheet correct ..."] if total else ["nothing to review"]}, warnings
 
 
@@ -517,6 +521,8 @@ def cmd_correct(a, pr):
         valid = f"{q['labels'][0]} to {q['labels'][-1]}" if continuous(q) else ", ".join(q["labels"])
         if q["type"] in series.TYPES:
             valid = "JSON object with keys " + ", ".join(q["series"])
+        elif q["type"] == "plot":
+            valid = "JSON coordinates or line coefficients"
         elif q["type"] in grids.TYPES:
             valid = "JSON with original option values " + json.dumps(q["options"])
         hint = ", A+C style for several" if q["multi"] else ""
@@ -646,6 +652,7 @@ def build_parser():
     demo.add_argument("--inline-bubbles", action="store_true", help="Print each bubble beside its answer choice.")
     variants = demo.add_mutually_exclusive_group()
     variants.add_argument("--numerical", action="store_true", help="Try four numerical rulers and one multiple-choice question.")
+    variants.add_argument("--problem-set", action="store_true", help="Try matching, digit entry, shared instructions, plots and written work.")
     variants.add_argument("--all-types", action="store_true", help="Try the 14 additional EDSL types in a coffee market exam.")
     variants.add_argument("--written", action="store_true", help="Try short answers, an essay and a separate rubric.")
     demo.set_defaults(fn=cmd_demo)
@@ -708,7 +715,7 @@ def build_parser():
     sp = add("correct", cmd_correct)
     sp.add_argument("--student", required=True)
     sp.add_argument("--question", required=True, help="question number or question_name")
-    sp.add_argument("--answer", required=True, help="B, A+C, ruler value, JSON for grids or linked rulers, or - for blank")
+    sp.add_argument("--answer", required=True, help="B, A+C, ruler value, JSON for grids, plots or linked rulers, or - for blank")
     sp = add("simulate", cmd_simulate)
     sp.add_argument("--phone", action="store_true")
     sp.add_argument("--skip", type=int, default=1)

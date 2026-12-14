@@ -11,3 +11,4 @@ include tests/test_print_upload.py
 include docs/question-types.md example/quickstart/types-*.json example/quickstart/types.pdf
 include tests/test_question_types.py
 include docs/paper-options.md
+include example/quickstart/practice-*.json example/quickstart/practice.pdf

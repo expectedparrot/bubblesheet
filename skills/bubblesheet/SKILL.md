@@ -43,6 +43,16 @@ Every command prints one JSON envelope on stdout and nothing else:
 - `bubblesheet status --project DIR` tells you where an exam stands. Run it first in any new session.
 - `bubblesheet commands` lists commands; `bubblesheet <command> --help` returns the options (also JSON).
 
+## Multi-part problems and exact answers
+
+Use `demo --problem-set --project NEW_FOLDER` for an example of all five features. Pass a JSON map by original question name with `--paper-options FILE` during setup or survey import. Leave placement flags off.
+
+- Use a shared EDSL `Instruction` for a passage, then `ChangeInstruction(drop=["case"])` to end its scope. Inspect the import receipt. Sampling counts questions and keeps each section intact.
+- On a matrix set `{"format":"matching"}` to require unique columns. Give a key mapping each row to a distinct original option.
+- On a numerical question set `{"format":"digits","digits":4,"decimals":2}` for exact amounts. Fill every column including leading zeros. Use the exact number in keys and corrections.
+- On a diagram set `{"format":"point"}` or `{"format":"line"}` for local measurement. Optional `x` and `y` bounds each default to [0,10]. A point needs one X. Lines need a straight stroke at least 3 cm long. Use keys like `{"x":3,"y":2,"tolerance":0.2}` or `{"slope":-0.5,"intercept":5,"tolerance":{"slope":0.05,"intercept":0.3}}`. Vertical lines use x alone. Verify the saved image before correcting with JSON without tolerances.
+- Add `"work_lines":5` to an objective question without write-ins. Review work crops and transcripts separately from the final mark. Get approval before using a model to transcribe or grade. Keep partial-credit drafts separate from objective scores.
+
 ## Additional paper types
 
 Use `demo --all-types --project NEW_FOLDER` for a worked example. Inspect the saved survey, key and rubric. Omit placement flags for automatic inline layout. Check all student page counts. Unsupported questions stop import.

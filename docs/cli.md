@@ -263,4 +263,4 @@ Each invocation returns one JSON object on standard output. Inspect `status`, `w
 
 ## Additional paper formats
 
-See [paper options](paper-options.md) for matching and other printed layouts. Pass `--paper-options FILE` to `setup` or `import-survey`.
+Use `bubblesheet demo --problem-set --project exams/budget` for a multi-part EDSL example. Pass `--paper-options FILE` to `setup` or `import-survey` for [matching, exact digits, plotted points, straight lines and written work](paper-options.md). EDSL `Instruction` and `ChangeInstruction` define shared context directly in the survey. The import receipt lists sections and print settings.

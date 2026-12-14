@@ -461,3 +461,37 @@ class TypesTest(unittest.TestCase):
             pdf.save(self.pr.path("partial.pdf"))
         self.assertEqual(self.command("read", self.pr.path("partial.pdf"))["written"]["incomplete"], 1)
         self.transcript("cost", "incomplete", code=5)
+
+    def test_problem_set_demo(self):
+        self.pr = Project(self.pr.path("demo"))
+        data = self.command("demo", "--problem-set")
+        self.assertEqual(data["steps"]["build-sheets"]["work_lines"], {"change": 5})
+        self.assertEqual(data["steps"]["import-survey"]["sections"]["change"]["parts"], 4)
+        with pymupdf.open(self.pr.path("sheets", "sheets.pdf")) as doc:
+            self.assertEqual(len(doc), 9)
+            for page in doc:
+                self.assertEqual(page.get_text().count("Mia has $20."), 1)
+        def correct(sid, q, page):
+            if q["name"] == "terms":
+                return [2, 4, 6]
+            if q["name"] == "change":
+                y = q["work_regions"][0]["start"]
+                page.insert_text((25*MM, (y+7)*MM), "20 - 3*2 - 2*4 = 6")
+                return [0, 16, 20, 30]
+            box = q["boxes"][0]
+            x = (box["left"]+box["right"])/2-60
+            y = box["start"]+7
+            if q["name"] == "basket":
+                for d in (-2, 2):
+                    page.draw_line(((x+34)*MM, (y+64-d)*MM), ((x+38)*MM, (y+64+d)*MM), width=1.5)
+            else:
+                page.draw_line((x*MM, (y+40)*MM), ((x+120)*MM, (y+80)*MM), width=1.5)
+
+        summary = self.scan(correct)
+        self.assertEqual(summary["answers_needing_review"], 0)
+        self.assertEqual(summary["written"]["awaiting_transcription"], 3)
+        for record in self.results():
+            self.assertEqual(record["score"], 4, record)
+            self.assertEqual(record["answer"]["change"], 6)
+            self.assertEqual(record["work"], {"change": None})
+            self.assertEqual(len(record["graph_images"]), 2)

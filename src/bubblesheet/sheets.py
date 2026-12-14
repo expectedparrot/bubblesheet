@@ -717,7 +717,8 @@ def draw_inline(p, q, block, width):
         p.c.line(p.X(width / 2 + 4), p.Y(top), p.X(width - 15), p.Y(top))
     else:
         p.c.line(p.X(15), p.Y(top), p.X(width - 15), p.Y(top))
-    p.text(15, top + 7, f"{q['number']:02}", 13, bold=True, gray=.25)
+    if not q.get("work"):
+        p.text(15, top + 7, f"{q['number']:02}", 13, bold=True, gray=.25)
     prompt = [f"Show your work for question {q['number']}."] if q.get("work") else block["prompt"]
     if q.get("part", 1) > 1:
         prompt = [f"Question {q['number']} continued    /    Part {q['part']} of {len(q['regions'])}"]
@@ -807,7 +808,13 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     has_ruler = any(q["type"] in series.TYPES | {"numerical"} for q in page_questions)
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
-    if any(q["type"] in fields.CAPTURE for q in page_questions):
+    if any(q["type"] == "plot" for q in page_questions):
+        p.text(tx, 37, "Use dark pencil or black pen. Keep the graph clear of notes.", size=8, max_w=room)
+        p.text(tx, 42.5, "Erase changes fully. Submit every page.", size=8, max_w=room)
+    elif any(q["type"] == "digits" for q in page_questions):
+        p.text(tx, 37, "Fill the digit bubbles completely. Use dark pencil or black pen.", size=8, max_w=room)
+        p.text(tx, 42.5, "The small boxes are for planning. Only bubbles are read.", size=8, max_w=room)
+    elif any(q["type"] in fields.CAPTURE for q in page_questions):
         p.text(tx, 37, "Write inside the boxes in dark pencil or black pen.", size=8, max_w=room)
         p.text(tx, 42.5, "Submit every numbered page, including continuations.", size=8, max_w=room)
     elif has_ruler:
@@ -968,6 +975,8 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         version = 6
     if any(q["type"] in grids.TYPES | grids.FIXED | fields.TYPES | series.TYPES | {"diagram"} for q in questions):
         version = 7
+    if work or sections_present or any(q["type"] in {"digits", "plot"} or q.get("matching") for q in questions):
+        version = 8
     layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
     write_sheets(layout, out / "sheets.pdf", include_questions)

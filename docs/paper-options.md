@@ -1,5 +1,16 @@
 # Paper formats for EDSL exams
 
+[Exam PDF](../example/quickstart/practice.pdf) · [EDSL survey](../example/quickstart/practice-survey.json) · [Paper options](../example/quickstart/practice-options.json) · [Answer key](../example/quickstart/practice-key.json) · [Method rubric](../example/quickstart/practice-rubric.json)
+
+Generate the three-page problem set locally and run a practice scan.
+
+```sh
+bubblesheet demo --problem-set --project exams/budget
+bubblesheet simulate --project exams/budget --skip 0 --seed 42
+bubblesheet read --project exams/budget exams/budget/simulation/scan.pdf
+bubblesheet review --project exams/budget
+```
+
 Use `--paper-options paper.json` on `setup` or `import-survey`. This local JSON file maps original EDSL question names to settings. Omit placement flags to use inline layout. Each answer stays associated with its original question, including on shuffled forms.
 
 ## Matching

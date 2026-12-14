@@ -1,0 +1,6 @@
+{
+ "change": {
+  "max_points": 2,
+  "criteria": "One point for calculating each expenditure as price times quantity and adding them. One point for subtracting total spending from the $20 budget. Award method credit independently of arithmetic mistakes."
+ }
+}
