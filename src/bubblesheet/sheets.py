@@ -5,7 +5,7 @@ import string
 import tempfile
 from pathlib import Path
 
-from . import digits, diagrams, fields, grids, series
+from . import digits, diagrams, fields, grids, sections, series
 from .envelope import BubbleError
 from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
@@ -58,6 +58,7 @@ def die(msg):
 # ---------------------------------------------------------------- inputs
 def load_questions(data, legacy_rulers=False):
     raw = data["questions"] if isinstance(data, dict) else data
+    raw, scopes = sections.resolve(raw)
     unsupported = [f"{q.get('question_name', '?')} ({q['question_type']})" for q in raw
                    if q.get("question_type", "multiple_choice") not in SUPPORTED]
     if unsupported:
@@ -198,6 +199,7 @@ def load_questions(data, legacy_rulers=False):
     names = [q["name"] for q in questions]
     if len(set(names)) != len(names):
         die("question_name values must be unique")
+    sections.attach(questions, scopes)
     return questions, skipped, raw
 
 
@@ -305,6 +307,14 @@ def hint(q):
     return " (choose all that apply)" if q["multi"] else ""
 
 
+def part_text(q):
+    if q.get("part_count", 1) > 1:
+        i = q["part_number"]
+        label = string.ascii_lowercase[i-1] if i <= 26 else str(i)
+        return f"({label}) {q['text']}"
+    return q["text"]
+
+
 def inline_block(q, width):
     """Measure once. Keep wrapped lines for identical reprints with upload codes."""
     def wrap(text, space):
@@ -313,7 +323,7 @@ def inline_block(q, width):
             die(f"{q['name']} has text too wide for inline bubbles. Shorten it or use --no-questions.")
         return lines
 
-    prompt = wrap(q["text"] + hint(q), width)
+    prompt = wrap(part_text(q) + hint(q), width)
     if q["type"] == "digits":
         return dict(prompt=prompt, height=104 + 5*len(prompt))
     if q["type"] == "diagram":
@@ -365,7 +375,7 @@ def inline_block(q, width):
 LINE_HEIGHT = 9  # mm
 
 
-def writing_regions(page, top, bottom, prompt, count):
+def writing_regions(page, top, bottom, prompt, count, keep_first=False):
     """Keep short responses together. Split longer ones across numbered continuations."""
     regions = []
     while count:
@@ -374,7 +384,7 @@ def writing_regions(page, top, bottom, prompt, count):
         full = int((bottom - GRID_TOP - header - 5) // LINE_HEIGHT)
         if full < 1:
             die("written prompt leaves no space for an answer. Shorten the prompt.")
-        if capacity < 1 or (capacity < count <= full):
+        if capacity < 1 or (capacity < count <= full and not (keep_first and not regions)):
             page, top, capacity = page + 1, GRID_TOP, full
         lines = min(count, capacity)
         end = top + header + lines * LINE_HEIGHT + 5
@@ -391,7 +401,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
     pool = {q["name"]: q for q in questions}
     # A long essay may occupy a different slot on each form. Plan each separately
     # instead of reserving multiple pages at every possible essay position.
-    if forms and not individual and any(q["type"] not in CHOICES | {"numerical"} for q in questions):
+    if forms and not individual and any("section" in q or q["type"] not in CHOICES | {"numerical"} for q in questions):
         pages, blocks = {}, {}
         largest = None
         for sid, form in forms.items():
@@ -410,14 +420,36 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
     slots = []
     page, top = 1, GRID_TOP
     bottom = page_h - MARGIN - MARKER - 4
+    previous_section = None
     for number, entries in enumerate(zip(*assignments), 1):
         names = [e["question_name"] if forms else e["name"] for e in entries]
         for name in names:
             if name not in blocks:
                 blocks[name] = inline_block(pool[name], width)
-        if pool[names[0]]["type"] == "free_text":
+        current = pool[names[0]]
+        context = []
+        if "section" in current:
+            block = blocks[names[0]]
+            required = block.get("height", 11 + 5*len(block["prompt"]) + LINE_HEIGHT*current.get("lines", 1))
+            if previous_section != current["section"] or top + required > bottom:
+                for text in current["instructions"].values():
+                    context.extend(simpleSplit(text, FONT, 10, (width-4)*mm))
+                if any(pdfmetrics.stringWidth(line, FONT, 10) > (width-4)*mm for line in context):
+                    die(f"{current['name']}: instruction text is too wide")
+                extra = 7 + 4.5*len(context)
+                minimum = required if "height" in block else 11 + 5*len(block["prompt"]) + LINE_HEIGHT
+                if minimum + extra > bottom - GRID_TOP:
+                    die(f"{current['name']}: shorten the shared prompt or question to fit a page")
+                if top > GRID_TOP and top + extra + required > bottom:
+                    page, top = page + 1, GRID_TOP
+                top += extra
+        previous_section = current.get("section")
+        if current["type"] == "free_text":
             name = names[0]
-            regions = writing_regions(page, top, bottom, blocks[name]["prompt"], pool[name]["lines"])
+            regions = writing_regions(page, top, bottom, blocks[name]["prompt"], pool[name]["lines"],
+                                      keep_first=bool(context))
+            if context:
+                regions[0]["context_lines"] = context
             slot = dict(number=number, page=regions[0]["page"], regions=regions)
             slots.append(slot)
             if not forms:
@@ -431,6 +463,8 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
         if top + height > bottom:
             page, top = page + 1, GRID_TOP
         slot = dict(number=number, page=page, top=top, bottom=top + height)
+        if context:
+            slot["context_lines"] = context
         slots.append(slot)
         for e, name in zip(entries, names):
             block = blocks[name]
@@ -636,6 +670,13 @@ def draw_ruler(p, q, title=None, compact=False):
 
 def draw_inline(p, q, block, width):
     top = q["top"]
+    if q.get("context_lines"):
+        lines = q["context_lines"]
+        start = top - 4.5*len(lines) - 4
+        p.c.setFillGray(.94)
+        p.c.rect(p.X(15), p.Y(top-1), p.X(width-30), p.X(top-1-start), fill=1, stroke=0)
+        for i, line in enumerate(lines):
+            p.text(29, start + 4.5*(i+1), line, size=10)
     p.c.setStrokeGray(.72)
     p.c.setLineWidth(.55)
     if top == GRID_TOP:  # Leave the center alignment square solid.
@@ -819,7 +860,10 @@ def draw_handout(path, layout, pagesize):
         questions = printed_questions(layout, student["id"]) if student else layout["questions"]
         for q in questions:
             y -= 5
-            line(f"{q['number']}.  {q['text']}{hint(q)}", FONT_B, 10.5)
+            if q.get("part_number") == 1:
+                for text in q["instructions"].values():
+                    line(text, FONT, 11, gap=1.5)
+            line(f"{q['number']}.  {part_text(q)}{hint(q)}", FONT_B, 10.5)
             if q["type"] in series.TYPES:
                 line("Rulers: " + " / ".join(q["series"]), FONT, 10.5, indent=7 * mm)
                 continue
@@ -849,10 +893,13 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
     writing = {q["name"]: q["lines"] for q in questions if q["type"] == "free_text"}
     needs_inline = any(q["type"] not in CHOICES for q in questions)
+    sections_present = any("section" in q for q in questions)
+    if sections_present and inline_bubbles is False and include_questions:
+        die("Use --inline-bubbles for shared instructions or --no-questions for a separate booklet.")
     if needs_inline and inline_bubbles is False:
         die("this survey needs inline placement. Omit the grid flag.")
     if inline_bubbles is None:
-        inline_bubbles = needs_inline
+        inline_bubbles = needs_inline or sections_present
     pagesize = letter if paper == "letter" else A4
     page_w, page_h = round(pagesize[0] / mm, 2), round(pagesize[1] / mm, 2)
     forms = assign(questions, students, randomization) if randomization else None

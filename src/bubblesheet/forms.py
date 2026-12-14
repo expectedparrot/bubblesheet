@@ -5,7 +5,7 @@ import random
 import secrets
 import string
 
-from . import fields, grids, series
+from . import fields, grids, sections, series
 from .envelope import BubbleError, EXIT_VALIDATION
 
 
@@ -36,22 +36,23 @@ def assign(pool, students, config):
         raise BubbleError("VALIDATION_ERROR", f"only {math.comb(n, k)} distinct sets of {k} from {n} questions "
                           f"for {len(students)} students", suggestion="Change --sample or enlarge the pool.",
                           exit_code=EXIT_VALIDATION)
+    def rng_for(sid, *scope):
+        return random.Random(json.dumps([config["seed"], sid, *scope]))
+
+    grouped = sections.sample(pool, students, config, rng_for) if any("section" in q for q in pool) else None
     used, forms = set(), {}
     for sid in sorted(s["id"] for s in students):
         # Separate streams keep sampling independent of both shuffles and roster order.
-        def rng(*scope):
-            return random.Random(json.dumps([config["seed"], sid, *scope]))
-
-        selected = list(range(n))
-        if k < n:
-            sampler = rng("sample")
+        selected = grouped[sid] if grouped else list(range(n))
+        if not grouped and k < n:
+            sampler = rng_for(sid, "sample")
             while True:
                 selected = sorted(sampler.sample(range(n), k))
                 if tuple(selected) not in used:
                     used.add(tuple(selected))
                     break
-        if config["shuffle_questions"]:
-            rng("questions").shuffle(selected)
+        if not grouped and config["shuffle_questions"]:
+            rng_for(sid, "questions").shuffle(selected)
         forms[sid] = []
         for index in selected:
             q = pool[index]
@@ -60,7 +61,7 @@ def assign(pool, students, config):
                 pinned = q["type"] in fields.OTHER
                 if pinned:
                     order.pop()
-                rng("options", q["name"]).shuffle(order)
+                rng_for(sid, "options", q["name"]).shuffle(order)
                 if pinned:
                     order.append(len(order))
             forms[sid].append({"question_name": q["name"], "option_order": order})

@@ -368,3 +368,24 @@ class TypesTest(unittest.TestCase):
         self.command(*fix, "1.234", code=5)
         self.command(*fix, "-7.50")
         self.assertEqual(self.results()[0]["score"], 1)
+
+    def test_edsl_instruction_scope_and_sampling(self):
+        from edsl import Instruction, QuestionYesNo
+        from edsl.instructions.change_instruction import ChangeInstruction
+        def item(name):
+            return QuestionYesNo(question_name=name, question_text=f"Part {name}?")
+        survey = Survey([item("one"), Instruction("case", "A shared passage."), item("two"), item("three"),
+                         ChangeInstruction(drop=["case"]), item("four")]).to_dict()
+        layout = self.setup_exam(survey, students=2, extra=["--sample", "2"])
+        with pymupdf.open(self.pr.path("sheets", "sheets.pdf")) as pdf:
+            for i in range(2):
+                names = [q["name"] for q in printed_questions(layout, str(i))]
+                if "two" in names:
+                    self.assertEqual(names, ["two", "three"])
+                    self.assertEqual(pdf[i].get_text().count("A shared passage."), 1)
+                    self.assertIn("(b) Part three", pdf[i].get_text())
+                else:
+                    self.assertNotIn("A shared passage.", pdf[i].get_text())
+        self.assertEqual(self.scan(lambda *_: [0])["answers_needing_review"], 0)
+        self.command("build-sheets", "--sample", "1", "--no-questions")
+        self.command("build-sheets", "--sample", "4", code=5)

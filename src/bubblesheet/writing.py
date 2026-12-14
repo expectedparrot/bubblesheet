@@ -119,7 +119,8 @@ def collect(layout, raw, out):
                 parts = [{"page": region["page"], "lines": region["count"], "image": images.get(str(region["page"]))}
                          for region in q["regions"]]
             record = dict(form_id=layout["survey_id"], student_id=sid, question=q["number"],
-                          question_name=name, prompt=q["text"], parts=parts, text=None, type=q["type"],
+                          question_name=name, prompt="\n".join([*q.get("instructions", {}).values(), q["text"]]),
+                          parts=parts, text=None, type=q["type"],
                           missing_pages=sorted({p["page"] for p in parts if not p["image"]}))
             previous = saved.get((sid, name))
             if (previous and previous["form_id"] == record["form_id"]

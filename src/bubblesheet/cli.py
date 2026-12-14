@@ -167,7 +167,9 @@ def cmd_import_survey(a, pr):
     types = {}
     for q in questions:
         types[q["type"]] = types.get(q["type"], 0) + 1
-    return {"paper_options": data.get("bubblesheet_options", {}) if isinstance(data, dict) else {},
+    sections = {q["section"]: {"instructions": list(q["instructions"]), "parts": q["part_count"]}
+                for q in questions if q.get("part_number") == 1}
+    return {"sections": sections, "paper_options": data.get("bubblesheet_options", {}) if isinstance(data, dict) else {},
             "questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
             "max_options": max((len(q["options"]) for q in questions if q["type"] != "numerical"), default=0),
             "ruler_steps": {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"},
@@ -619,11 +621,11 @@ def build_parser():
 
     def question_options(sp):
         sp.add_argument("--shuffle-questions", "--randomize-questions", action="store_true",
-                        help="Randomize the printed question order separately for each student.")
+                        help="Shuffle questions per student, keeping shared Instruction parts together.")
         sp.add_argument("--shuffle-options", "--randomize-options", action="store_true",
                         help="Randomize each question's options per student. Use the original key.")
         sp.add_argument("--sample", "--sample-size", type=int, metavar="N",
-                        help="Draw N questions without replacement, with a distinct set for each student.")
+                        help="Draw distinct sets of N questions, keeping shared Instruction parts together.")
         sp.add_argument("--seed", type=int, help="Reproducible print seed. Saved automatically with the layout.")
         sp.add_argument("--no-randomization", action="store_true", help="Reset a randomized project to the full survey in order.")
         placement = sp.add_mutually_exclusive_group()
