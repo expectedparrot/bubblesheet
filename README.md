@@ -27,7 +27,10 @@ Scan to complete links on the final PDFs. Do not start with a rehearsal or simul
 
 **What you'll see** — Your exam saved as `survey.ep`, a paper draft to review, and a separate
 `upload/upload_survey.ep` containing file-upload questions. After feedback and authorized
-deployment, the printable PDF includes a **Scan to complete** QR and a distinct **Exam / page ID** code.
+deployment, the printable PDF includes a **Scan to complete** QR at the upper left and
+a distinct **Exam / page ID — Do not scan** code at the upper right. Review PDFs carry
+a large **DRAFT — NOT READY TO PRINT** watermark until submission links are added.
+Review the final PDFs before printing; draft approval covers exam content only.
 
 ## How it works
 

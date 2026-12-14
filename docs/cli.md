@@ -91,7 +91,15 @@ deploying. Switching between inline and a grid changes the form ID, so old
 scans need their original project. Use `--no-questions` or `--include-questions`
 to switch back to a grid when building a new exam.
 
-Deployment automatically creates a private copy with submission QR codes. To reprint, add `--submit-qr` to `build-sheets` for a private copy with
+Before submission links are added, every page of the review PDFs carries a large
+**DRAFT — NOT READY TO PRINT** watermark, including handouts and duplex spacers.
+Draft approval covers exam content. Show the final PDFs and verify the submission QR
+before print approval. Explicit local collection (`setup --no-upload-survey`) produces
+print-ready PDFs without requiring a submission link.
+
+Deployment automatically creates a private copy with submission QR codes and removes
+the draft watermark. When a handout is enabled, it also creates `questions-submit.pdf`.
+Use the final files returned in `printable.files`. To reprint, add `--submit-qr` to `build-sheets` for a private copy with
 personal upload codes. This uses the current grading layout and matches students
 to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
 
@@ -103,7 +111,9 @@ to `upload/links.csv` by ID. The original sheets and handout stay unchanged.
 
 Print at 100%. Use `--duplex` for two-sided printing with long-edge flipping; each odd-length student packet gets a spacer. Use `--simplex` to remove padding. Spacers are excluded from answer-page counts and upload fields. Give each student only their own pages. Anyone
 holding a page can access its personal link. Students scan **Scan to complete**
-or click the code in the PDF. Keep both codes and all four corner squares in
+at the upper left or click the code in the PDF. The upper-right **Exam / page ID**
+code is labeled **Do not scan** and identifies the paper for grading.
+Keep both codes and all four corner squares in
 the uploaded image so the reader can identify the page.
 
 For a multi-page exam, ask whether students should mark bubbles beside the questions

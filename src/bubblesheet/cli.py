@@ -311,7 +311,13 @@ def _submission_sheets(pr, include_questions, duplex=None):
     pdf = pr.path("sheets", "quiz-submit.pdf" if include_questions else "sheets-submit.pdf")
     duplex = pr.meta.get("duplex", layout.get("duplex", False)) if duplex is None else duplex
     sheets.write_sheets(layout, pdf, include_questions, links, duplex=duplex)
-    return {"files": {"sheets": str(pdf)}, "form_id": layout["survey_id"],
+    files = {"sheets": str(pdf)}
+    if pr.meta.get("handout", pr.path("sheets", "questions.pdf").exists()):
+        handout = pr.path("sheets", "questions-submit.pdf")
+        sheets.draw_handout(handout, dict(layout, duplex=duplex),
+                            sheets.letter if layout["paper"] == "letter" else sheets.A4, draft=False)
+        files["handout"] = str(handout)
+    return {"files": files, "form_id": layout["survey_id"], "print_ready": True,
             "questions_on_sheet": include_questions, "inline_bubbles": "inline_blocks" in layout,
             **sheets.print_counts(layout, duplex),
             "print_instructions": ("Print duplex, flip on long edge" if duplex else "Print single-sided") +
@@ -349,8 +355,8 @@ def cmd_build_sheets(a, pr):
     data = sheets.build(survey, students, pr.path("sheets"), pr.meta.get("title", "Answer sheet"), paper,
                         handout=not a.no_handout, include_questions=include, randomization=design,
                         inline_bubbles=inline if a.placement or was_inline else None, legacy_rulers=_legacy_rulers(pr),
-                        duplex=duplex)
-    pr.update_meta(paper=paper, duplex=duplex, questions_on_sheet=data["questions_on_sheet"])
+                        duplex=duplex, collection_mode=pr.meta.get("collection_mode", "humanize"))
+    pr.update_meta(paper=paper, duplex=duplex, questions_on_sheet=data["questions_on_sheet"], handout=not a.no_handout)
     warnings = sheets.question_warnings(pr.layout()["questions"])
     if design:
         data["files"]["form_keys"] = _form_keys(pr, pr.layout(), pr.load("key.json", default={}))
@@ -366,7 +372,9 @@ def cmd_build_sheets(a, pr):
     if pr.path("results", "raw.json").exists():
         warnings.append("results/ holds a reading made with the previous sheets")
     data["print_instructions"] = ("Print duplex, flip on long edge" if duplex else "Print single-sided") + \
-        " at 100% scale (actual size, not fit-to-page). This is a draft; deploy for the Scan to complete PDF."
+        " at 100% scale (actual size, not fit-to-page)."
+    if not data["print_ready"]:
+        data["print_instructions"] += " DRAFT - NOT READY TO PRINT. Deploy, then review the final Scan to complete PDF."
     if data["pages_per_student"] > 1:
         warnings.append("Multi-page exam: confirm inline bubbles versus a separate answer sheet with the instructor. "
                         "A separate grid may fit on one page; writing and other special formats require inline pages. "
@@ -431,7 +439,8 @@ def cmd_deploy(a, pr):
             "printable": printable,
             "links_are_sensitive": "links.csv holds one personal link per student. Each link is a credential: "
                                    "send each student only their own, and do not paste the file's contents into chat.",
-            "next_steps": ["print the Scan to complete PDF in printable.files.sheets; give each student their own pages" if printable
+            "next_steps": ["show the final PDFs in printable.files and verify the submission QR before printing; "
+                           "earlier draft approval covered exam content only" if printable
                            else "export personal links and build-sheets --submit-qr before printing",
                            "after the exam: bubblesheet fetch, then bubblesheet read"]}, warnings
 
@@ -622,6 +631,7 @@ def cmd_setup(a, pr):
     run("import-roster", cmd_import_roster, roster=a.roster)
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
+    pr.update_meta(collection_mode="local" if a.no_upload_survey else "humanize")
     run("build-sheets", cmd_build_sheets, paper=a.paper, no_handout=a.no_handout,
         submit_qr=False, duplex=a.duplex, placement=a.placement, shuffle_questions=a.shuffle_questions,
         shuffle_options=a.shuffle_options, sample=a.sample, seed=a.seed, no_randomization=a.no_randomization)

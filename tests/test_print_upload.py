@@ -117,8 +117,19 @@ class PrintUploadTest(unittest.TestCase):
 
     def test_deploy_builds_submission_pdf(self):
         pr = self.project
-        self.command("setup", "--survey", str(pr.path("survey.json")),
-                     "--roster", str(pr.path("roster.json")), "--duplex")
+        setup = self.command("setup", "--survey", str(pr.path("survey.json")),
+                             "--roster", str(pr.path("roster.json")), "--duplex")
+        draft = setup["steps"]["build-sheets"]
+        self.assertFalse(draft["print_ready"])
+        for filename in ("sheets", "handout"):
+            with pymupdf.open(draft["files"][filename]) as doc:
+                for page in doc:
+                    self.assertIn("NOT READY TO PRINT", page.get_text())
+                    draft_spans = [span for block in page.get_text("dict")["blocks"]
+                                   for line in block.get("lines", []) for span in line["spans"]
+                                   if span["text"] == "DRAFT"]
+                    self.assertEqual(len(draft_spans), 1)
+                    self.assertGreaterEqual(draft_spans[0]["size"], 90)
 
         def export(uuid, path):
             with path.open("w", newline="") as f:
@@ -132,11 +143,18 @@ class PrintUploadTest(unittest.TestCase):
         with patch.object(humanize, "deploy", return_value=("demo", {})), \
                 patch.object(humanize, "export_links", side_effect=export):
             data = self.command("deploy")
+        self.assertTrue(data["printable"]["print_ready"])
+        for path in data["printable"]["files"].values():
+            with pymupdf.open(path) as doc:
+                self.assertTrue(all("DRAFT" not in p.get_text() for p in doc))
+        with pymupdf.open(draft["files"]["sheets"]) as doc:
+            self.assertIn("DRAFT", doc[0].get_text())
         with pymupdf.open(data["printable"]["files"]["sheets"]) as doc:
             self.assertEqual(len(doc), 4)
             for page in (doc[0], doc[2]):
                 self.assertIn("Scan to complete", page.get_text())
                 self.assertIn("Exam / page ID", page.get_text())
+                self.assertIn("Do not scan", page.get_text())
                 self.assertIn("submit once", page.get_text())
                 self.assertIn("all four corners and both codes", page.get_text())
                 self.assertIn("Duplex: flip on long edge; keep spacer pages.", page.get_text())
@@ -144,6 +162,18 @@ class PrintUploadTest(unittest.TestCase):
         data = self.command("read", data["printable"]["files"]["sheets"])
         self.assertEqual(data["students_read"], 2)
         self.assertFalse(data["students_missing_or_incomplete"])
+
+    def test_local_collection_does_not_need_submission_link(self):
+        pr = self.project
+        data = self.command("setup", "--survey", str(pr.path("survey.json")),
+                            "--roster", str(pr.path("roster.json")), "--no-upload-survey")
+        built = data["steps"]["build-sheets"]
+        self.assertTrue(built["print_ready"])
+        for path in (built["files"]["sheets"], built["files"]["handout"]):
+            with pymupdf.open(path) as doc:
+                self.assertTrue(all("DRAFT" not in p.get_text() for p in doc))
+        with pymupdf.open(built["files"]["sheets"]) as doc:
+            self.assertIn("Return all numbered answer pages to your instructor", doc[0].get_text())
 
     def test_instructions_on_every_answer_page(self):
         from bubblesheet import sheets
@@ -185,6 +215,38 @@ class PrintUploadTest(unittest.TestCase):
         self.assertEqual(code, 0, output.getvalue())
         self.assertIn("why (free_text)", " ".join(json.loads(output.getvalue())["warnings"]))
 
+    def test_branding_on_all_printed_pages(self):
+        from bubblesheet import sheets
+        pr = self.project
+        for paper, placement in (("letter", "--no-questions"), ("a4", "--inline-bubbles")):
+            data = self.command("build-sheets", "--paper", paper, placement, "--duplex",
+                                "--shuffle-questions", "--seed", "42")
+            submission = pr.path("sheets", "branded-submit.pdf")
+            sheets.write_sheets(pr.layout(), submission,
+                                links={s["id"]: "https://example.com/upload" for s in self.students})
+            for path in (data["files"]["sheets"], data["files"]["handout"], submission):
+                with pymupdf.open(path) as doc:
+                    for page in doc:
+                        self.assertEqual(page.get_text().count("expectedparrot.com"), 1)
+                        images = page.get_images(full=True)
+                        self.assertEqual(len(images), 1)
+                        bounds = pymupdf.Rect(next(box for kind, box in page.get_bboxlog() if kind == "fill-image"))
+                        self.assertGreater(bounds.y0, page.rect.height - 22 * 72 / 25.4)
+                        self.assertGreater(bounds.x0, 19 * 72 / 25.4)
+                        self.assertLess(bounds.x1, 37 * 72 / 25.4)
+                        # The supplied black artwork prints light gray, rather than
+                        # adding dark features that could compete with scan markers.
+                        pixels = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
+                        scale = 200 / 72
+                        ink = min(pixels.pixel(x, y)[0]
+                                  for y in range(int(bounds.y0 * scale), int(bounds.y1 * scale))
+                                  for x in range(int(bounds.x0 * scale), int(bounds.x1 * scale)))
+                        self.assertGreater(ink, 160)
+                        self.assertLess(ink, 220)
+            reading = self.command("read", str(submission))
+            self.assertEqual(reading["students_read"], len(self.students))
+            self.assertFalse(reading["students_missing_or_incomplete"])
+
     def test_guide_starts_with_real_exam(self):
         guide = self.command("guide")["instructions"]
         self.assertEqual(guide, self.command("guide", "--exam")["instructions"])
@@ -192,6 +254,8 @@ class PrintUploadTest(unittest.TestCase):
         self.assertIn("Do not propose or run rehearsals", guide)
 
     def test_personal_links(self):
+        import numpy as np
+        import zxingcpp
         pr = self.project
         self.command("build-sheets", "--sample", "4", "--shuffle-questions", "--shuffle-options", "--seed", "42")
         original = pr.layout()
@@ -213,6 +277,12 @@ class PrintUploadTest(unittest.TestCase):
                 self.assertEqual(len(doc), 2)
                 for i, page in enumerate(doc):
                     self.assertEqual([link["uri"] for link in page.get_links()], [urls[i]])
+                    link_box = page.get_links()[0]["from"]
+                    self.assertLess(link_box.x1, original["qr_mm"][0] * 72 / 25.4 - 90 * 72 / 25.4)
+                    pixels = page.get_pixmap(dpi=200, colorspace=pymupdf.csGRAY)
+                    raster = np.frombuffer(pixels.samples, dtype=np.uint8).reshape(pixels.height, pixels.width)
+                    x0, y0, x1, y1 = [int(v * 200 / 72) for v in link_box]
+                    self.assertIn(urls[i], [code.text for code in zxingcpp.read_barcodes(raster[y0:y1, x0:x1])])
                     self.assertIn("Scan to complete", page.get_text())
                     self.assertIn("Exam / page ID", page.get_text())
                     self.assertEqual("Prompt" in page.get_text(), flag == "--include-questions")
@@ -581,7 +651,8 @@ class PrintUploadTest(unittest.TestCase):
                 sheet = doc[i]
                 self.assertIn(student["name"], book[i].get_text())
                 lines = [line for line in book[i].get_text().splitlines()
-                         if "Question-only handout." not in line][2:]
+                         if "Question-only handout." not in line and
+                         line not in {"expectedparrot.com", "DRAFT", "NOT READY TO PRINT"}][2:]
                 expected[sid] = {}
                 for j, slot in enumerate(layout["slots"]):
                     stem = lines.pop(0)

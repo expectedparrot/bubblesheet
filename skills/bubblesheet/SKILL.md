@@ -93,7 +93,10 @@ same as running `import-survey`, `import-roster`, `import-key`, `build-sheets`, 
 one by one; use the single commands to change one thing later (then rebuild what `status` says is out of date).
 
 Show the draft PDF with an accessible file link or file presentation and get feedback on wording,
-layout, and answer placement before deployment. Do not claim the user has seen a file merely
+layout, and answer placement before deployment. Before submission links are added, every page
+(including handouts and spacers) carries a large **DRAFT — NOT READY TO PRINT** watermark.
+Treat approval of this draft as content approval only. After deployment, show the final PDFs
+with working submission codes before seeking print approval. Do not claim the user has seen a file merely
 because it exists on disk. Follow their latest requested changes; a request to add a rubric or
 change answer space is not a request to run a simulation or generate fake submissions.
 For a multi-page exam, ask whether they want **bubbles in situ beside the questions**
@@ -168,11 +171,15 @@ Students photograph the sheet lying flat with all four corner squares in the pic
 
 Deployment automatically writes the final private PDF with two distinct codes:
 
-- **Scan to complete** opens that student's personal Humanize submission link.
-- **Exam / page ID** is a machine-readable barcode (QR) encoding the form, student, and page.
-  It identifies the paper for grading; it is not a submission link.
+- **Scan to complete**, at the upper left, opens that student's personal Humanize submission link.
+- **Exam / page ID**, at the upper right and labeled **Do not scan**, encodes the form, student,
+  and page. It identifies the paper for grading; it is not a submission link.
 
-Print the PDF in `data.printable.files.sheets`. To reprint it, use
+Show the final PDFs in `data.printable.files` and verify the submission QR before printing.
+Print `data.printable.files.sheets` and, when present, the final handout in
+`data.printable.files.handout` (`questions-submit.pdf`). These copies have no draft watermark;
+the original review PDFs remain marked as drafts. Earlier content approval does not mean
+the instructor has reviewed the final submission instructions. To reprint, use
 `bubblesheet build-sheets --project exams/unit3 --submit-qr`; preserve the chosen placement.
 Keep these PDFs private like `upload/links.csv`. The draft PDF has no working submission link.
 Every answer page prints the submission steps, its packet's answer-page count, photo guidance,
@@ -180,6 +187,9 @@ which pages to skip, and the print settings. Verify those directions in the PDF 
 students should not need the agent's chat to complete the submission. Question-only handouts
 and duplex spacers are labeled not to upload. The directions use the existing header and footer
 space so response coordinates and page counts stay unchanged.
+Generated answer sheets, submission copies, question handouts, and duplex spacers include
+the Expected Parrot logo and `expectedparrot.com` as subtle footer branding, outside answer
+areas and scan markers.
 
 **Multi-page submissions:** open the personal link once, photograph each numbered answer page
 separately, attach page 1 in `page_1`, page 2 in `page_2`, and so on, then submit the survey once
@@ -195,7 +205,8 @@ After the exam:
 
 `data.students_with_no_upload` lists who has not uploaded yet.
 
-**Local collection, only when explicitly chosen.** Skip deploy and fetch. Scan the stack (200-300 dpi, grayscale or colour, any order)
+**Local collection, only when explicitly chosen.** Use `setup --no-upload-survey` to create
+print-ready PDFs without a submission link or draft watermark. Skip deploy and fetch. Scan the stack (200-300 dpi, grayscale or colour, any order)
 and pass the file in stage 3.
 
 **Photos by another route.** Put the image files in the project's `uploads/` folder.

@@ -7,9 +7,12 @@ Run `bubblesheet guide` and follow [the exam workflow](SKILL.md).
 3. For a multi-page exam, ask about bubbles beside the questions versus a separate
    scannable answer sheet. Ask about duplex printing; use `--duplex` for spacers.
 4. Build the draft PDF and separate `upload/upload_survey.ep`. Relay non-default
-   question-format warnings. Show the PDF and get feedback; revise as needed.
-5. Deploy the collection survey as an EP Humanize job when authorized. Print the
-   returned PDF with **Scan to complete** and **Exam / page ID** codes.
+   question-format warnings. Every page is marked **DRAFT — NOT READY TO PRINT**.
+   Show the PDF and get content feedback; revise as needed.
+5. Deploy the collection survey as an EP Humanize job when authorized. Show the final
+   PDFs and verify the submission QR before print approval. Print the returned final
+   copies, including the handout when present. **Scan to complete** is at the upper left;
+   **Exam / page ID — Do not scan** is at the upper right. Draft approval covers content only.
 6. Each student opens one link, attaches every numbered answer page in its matching
    upload field, and submits once. Skip spacers and question-only handouts.
 7. Fetch, read, review uncertain marks with the instructor, and grade.

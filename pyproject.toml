@@ -33,5 +33,6 @@ bubblesheet = "src/bubblesheet"
 "bubblesheet.quickstart" = "example/quickstart"
 
 [tool.setuptools.package-data]
+"bubblesheet" = ["assets/*.jpg"]
 "bubblesheet.guides" = ["*.md"]
 "bubblesheet.quickstart" = ["*.json"]

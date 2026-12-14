@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from . import digits, diagrams, fields, grids, plots, sections, series
+from .branding import draw_brand, draw_draft
 from .envelope import BubbleError
 from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
@@ -629,7 +630,7 @@ def qr_matrix(payload):
 
 def draw_submit_qr(p, layout, url):
     """Keep the personal URL and its quiet zone outside the grading reader's crop."""
-    x, y, size = layout["page_mm"][0] - 96, 9, 30
+    x, y, size = 28, 9, 30
     p.cells(qr_matrix(url), x, y, size)
     p.text(x + size / 2, 44, "Scan to complete", size=9, bold=True, align="center")
     p.c.linkURL(url, (p.X(x-2), p.Y(45), p.X(x+size+2), p.Y(y-2)), relative=0)
@@ -808,28 +809,37 @@ def draw_submission_instructions(p, layout, page_questions, submit_url, x, width
     elif any(q["type"] in series.TYPES | {"numerical"} for q in page_questions):
         marking = "Dark pencil or pen. Mark one X on each ruler."
     opening = ('Scan "Scan to complete" for your EP upload form.' if submit_url else
-               "DRAFT: personal submission QR added before printing.")
+               "DRAFT - NOT READY TO PRINT: submission link pending.")
     upload = ("Upload this page in the page_1 field." if count == 1 else
               "Upload page 1 to page_1, page 2 to page_2, etc.")
     lines = [marking, opening, "One photo per page. Include all four corners and both codes.", upload,
              f"If asked for the answer-page count, enter {count}.",
              f"Attach all {count} answer " + ("page" if count == 1 else "pages") + ", then submit once."]
+    if layout.get("collection_mode") == "local" and not submit_url:
+        lines = [marking, "Return all numbered answer pages to your instructor.",
+                 "Keep all four corner squares and the identifier clear.",
+                 "The identifier is for grading. Do not scan it yourself.",
+                 "The instructor will scan both sides if both have answers.",
+                 "Skip spacer pages and question-only handouts."]
     for i, line in enumerate(lines):
         p.text(x, 28 + i * 3.2, line, size=8, max_w=width)
 
 
-def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=False):
+def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=False, draft=True):
     W, H = layout["page_mm"]
     title, survey_id = layout["title"], layout["survey_id"]
     p = Page(c, H)
+    if draft:
+        draw_draft(c, W, H)
     for mid, (x, y) in layout["markers"].items():
         p.cells(marker_matrix(int(mid)), x, y, MARKER)
     qx, qy, qs = layout["qr_mm"]
     p.cells(qr_matrix(f"BS1|{survey_id}|{student['id']}|{page_no}"), qx, qy, qs)
     p.text(qx + qs / 2, 39, "Exam / page ID", size=8, gray=0.3, align="center")
+    p.text(qx + qs / 2, 43, "Do not scan", size=8, bold=True, align="center")
 
-    tx = MARGIN + MARKER + 6
-    room = (W - 96 if submit_url else qx) - tx - 5
+    tx = 65 if submit_url else MARGIN + MARKER + 6
+    room = qx - tx - 5
     p.text(tx, 14, student["name"], size=16, bold=True, max_w=room)
     p.text(tx, 19, f"ID {student['id']}", size=10, max_w=room)
     p.text(tx, 24, title, size=10, gray=0.25, max_w=room)
@@ -853,8 +863,9 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
 
     if include_questions and "inline_blocks" not in layout:
         draw_questions(p, layout)
-    p.text(W / 2, H - 18, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
-           size=7, gray=0.35, align="center", max_w=W - 2 * (MARGIN + MARKER + 6))
+    draw_brand(c, 28, 18)
+    p.text(W - 28, H - 18, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
+           size=7, gray=0.35, align="right", max_w=W - 56 - 43)
     footer_lines = [
         "Photos: flat, good light, no glare. For double-sided answers, photograph each side separately.",
         "Skip spacers and question-only handouts. Exam / page ID is for grading. Keep your link private.",
@@ -866,8 +877,11 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     c.showPage()
 
 
-def draw_spacer(c, height):
+def draw_spacer(c, height, width, draft=False):
+    if draft:
+        draw_draft(c, width, height)
     Page(c, height).text(20, 25, "Intentionally blank - duplex spacer. Do not upload.", size=10, gray=0.5)
+    draw_brand(c, 20, 10)
     c.showPage()
 
 
@@ -882,6 +896,7 @@ def print_counts(layout, duplex=False):
 def write_sheets(layout, path, include_questions=False, links=None, duplex=None):
     """Only replace the PDF after all pages render successfully."""
     duplex = layout.get("duplex", False) if duplex is None else duplex
+    draft = not links and layout.get("collection_mode") != "local"
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         target = Path(tmp) / path.name
         c = canvas.Canvas(str(target), pagesize=letter if layout["paper"] == "letter" else A4)
@@ -891,15 +906,15 @@ def write_sheets(layout, path, include_questions=False, links=None, duplex=None)
                         n_pages=page_count(layout, student["id"]), duplex=duplex)
             for page_no in range(1, form["n_pages"] + 1):
                 draw_sheet(c, form, student, page_no, links[student["id"]] if links else None,
-                           include_questions)
+                           include_questions, draft=draft)
             if duplex and form["n_pages"] % 2:
-                draw_spacer(c, layout["page_mm"][1])
+                draw_spacer(c, layout["page_mm"][1], layout["page_mm"][0], draft=draft)
         c.save()
         target.chmod(0o600)
         target.replace(path)
 
 
-def draw_handout(path, layout, pagesize):
+def draw_handout(path, layout, pagesize, draft=True):
     c = canvas.Canvas(str(path), pagesize=pagesize)
     Wpt, Hpt = pagesize
     left, width = 20 * mm, Wpt - 40 * mm
@@ -909,12 +924,15 @@ def draw_handout(path, layout, pagesize):
         nonlocal y, page
         page += 1
         y = Hpt - 20 * mm
+        if draft:
+            draw_draft(c, Wpt / mm, Hpt / mm)
         if student:
             label = f"{student['name']}   /   ID {student['id']}   /   Form {layout['survey_id']}   /   Page {page}"
             Page(c, Hpt / mm).text(20, 13, label, size=9, bold=True, max_w=width / mm)
-        Page(c, Hpt / mm).text(20, Hpt / mm - 10,
+        draw_brand(c, 20, 10)
+        Page(c, Hpt / mm).text(Wpt / mm - 20, Hpt / mm - 10,
                               "Question-only handout. Mark and upload your answer sheet instead. Do not upload this page.",
-                              size=8, max_w=width / mm)
+                              size=7.5, align="right", max_w=width / mm - 43)
 
     def line(s, font, size, indent=0.0, gap=1.25):
         nonlocal y
@@ -956,13 +974,13 @@ def draw_handout(path, layout, pagesize):
                 line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
         c.showPage()
         if layout.get("duplex") and page % 2:
-            draw_spacer(c, Hpt / mm)
+            draw_spacer(c, Hpt / mm, Wpt / mm, draft=draft)
     c.save()
 
 
 # ---------------------------------------------------------------- build
 def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None,
-          inline_bubbles=None, legacy_rulers=False, duplex=False):
+          inline_bubbles=None, legacy_rulers=False, duplex=False, collection_mode="humanize"):
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
     questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
@@ -1011,15 +1029,17 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         version = 8
     layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
+    layout["collection_mode"] = collection_mode
     if duplex:
         layout["duplex"] = True
     write_sheets(layout, out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
     files = {"sheets": str(out / "sheets.pdf"), "layout": str(out / "layout.json")}
     if handout:
-        draw_handout(out / "questions.pdf", layout, pagesize)
+        draw_handout(out / "questions.pdf", layout, pagesize, draft=collection_mode != "local")
         files["handout"] = str(out / "questions.pdf")
-    return {"form_id": survey_id, "students": len(students), "questions": len(layout.get("slots", questions)),
+    return {"form_id": survey_id, "print_ready": collection_mode == "local",
+            "students": len(students), "questions": len(layout.get("slots", questions)),
             "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
             "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
