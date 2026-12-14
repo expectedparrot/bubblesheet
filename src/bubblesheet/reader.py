@@ -609,6 +609,26 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
 
 
 # ---------------------------------------------------------------- report: raw + key + corrections -> files
+def credit(q, idx, key, flagged=False):
+    """Score one original-order answer against a validated key."""
+    if q["type"] == "plot":
+        return plots.matches(idx, key)
+    if q["type"] in fields.OTHER and flagged:
+        return 0
+    if q["type"] == "digits":
+        return digits.decode(q, idx) == digits.decode(q, key)
+    if q["type"] in series.TYPES:
+        return idx == key
+    if q["type"] in grids.TYPES:
+        return grids.credit(q, idx, key)
+    if continuous(q):
+        target, tolerance = key
+        return bool(idx) and abs(number(to_answer(q, idx)) - target) <= tolerance
+    if q["type"] == "numerical":
+        return bool(idx) and idx[0] in key
+    return idx is not None and sorted(idx) == key
+
+
 def report(layout, raw, out, key=None, corrections=None):
     """Write responses.csv, results.json, review.csv, missing.csv, problems.csv (and items.csv).
     `corrections` is {"student_id|question_name": "B" | "A+C" | "-"}. Returns a summary dict."""
@@ -642,24 +662,6 @@ def report(layout, raw, out, key=None, corrections=None):
         unkeyed = [q["name"] for q in questions if q["type"] not in fields.WRITTEN and q["name"] not in key_idx]
         if unkeyed:
             warnings.append(f"{len(unkeyed)} question(s) have no key and are not graded: {', '.join(unkeyed[:10])}")
-
-    def credit(q, idx, sid):
-        if q["type"] == "plot":
-            return plots.matches(idx, key_idx[q["name"]])
-        if q["type"] in fields.OTHER and q["name"] in issues[sid]:
-            return 0
-        if q["type"] == "digits":
-            return digits.decode(q, idx) == digits.decode(q, key_idx[q["name"]])
-        if q["type"] in series.TYPES:
-            return idx == key_idx[q["name"]]
-        if q["type"] in grids.TYPES:
-            return grids.credit(q, idx, key_idx[q["name"]])
-        if continuous(q):
-            target, tolerance = key_idx[q["name"]]
-            return bool(idx) and abs(number(to_answer(q, idx)) - target) <= tolerance
-        if q["type"] == "numerical":
-            return bool(idx) and idx[0] in key_idx[q["name"]]
-        return idx is not None and sorted(idx) == key_idx[q["name"]]
 
     header = ["student_id", "name", "pages", "needs_review"]
     if key_idx:
@@ -719,11 +721,11 @@ def report(layout, raw, out, key=None, corrections=None):
             rec["printed_order"] = list(printed[sid])
         if key_idx:
             graded = [q for q in assigned if q["name"] in key_idx]
-            points = {q["name"]: credit(by_name[q["name"]], original[sid].get(q["name"]), sid) for q in graded}
+            points = {n: credit(by_name[n], original[sid].get(n), key_idx[n], n in issues[sid])
+                      for n in (q["name"] for q in graded)}
             wrong = [q for q in graded if points[q["name"]] < 1]
             score = round(sum(points.values()), 8)
-            if any(q["type"] in grids.TYPES for q in graded):
-                rec["points"] = {k: float(v) for k, v in points.items()}
+            rec["points"] = {k: float(v) for k, v in points.items()}
             for q in graded:
                 if q["type"] == "matrix":
                     expected = key_idx[q["name"]]["answer"]
@@ -795,7 +797,7 @@ def report(layout, raw, out, key=None, corrections=None):
             got = [original[sid][q["name"]] for sid in respondents]
             counts = [] if continuous(q) or q["type"] in grids.TYPES | series.TYPES else [
                 sum(1 for g in got if g is not None and j in g) for j in range(len(q["labels"]))]
-            right = sum(1 for sid, g in zip(respondents, got) if credit(q, g, sid) == 1)
+            right = sum(1 for sid, g in zip(respondents, got) if credit(q, g, key_idx[q["name"]], q["name"] in issues[sid]) == 1)
             items.append([q["number"], q["name"], display_key(q, key_idx[q["name"]]),
                           len(got), round(100 * right / len(got), 1) if got else "",
                           "  ".join(f"{l}:{c}" for l, c in zip(q["labels"], counts))])

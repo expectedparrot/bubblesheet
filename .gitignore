@@ -15,3 +15,6 @@ grading/forms-*.csv
 results/writing/
 results/written.json
 results/written-grades.csv
+results/*.ep
+preflight/
+results/assignments.csv

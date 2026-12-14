@@ -28,7 +28,7 @@ COMMANDS = [
     ("guide", "Get the guided practice exam, or use --exam for the instructor workflow."),
     ("demo", "Create a local practice quiz for three fictional students in a new project."),
     ("setup", "One step: import survey + roster (+ key), build sheets, build the upload survey. Add --deploy to publish it."),
-    ("import-survey", "Import an EDSL survey (JSON file from Survey.to_dict(), or --coop UUID) into the project."),
+    ("import-survey", "Import an EDSL survey (.ep, JSON from Survey.to_dict(), or --coop UUID) into the project."),
     ("import-roster", "Import the student list (JSON or CSV with id and name)."),
     ("import-key", "Import and validate a JSON answer key by original question name."),
     ("build-sheets", "Build sheets and handout, or use --submit-qr after deploy for a copy with personal upload codes."),
@@ -39,6 +39,8 @@ COMMANDS = [
     ("read", "Read photos or scans, apply corrections and the key, write results/."),
     ("review", "List answers the reader was unsure about (with image paths)."),
     ("correct", "Record an instructor-confirmed answer for one reviewed item and regrade."),
+    ("preflight", "Pilot the exam with synthetic EDSL agents. With --model, sends exam content and profiles to Expected Parrot."),
+    ("export-edsl", "Regenerate native EDSL Results locally in results/responses.ep."),
     ("grade", "Re-run reporting from the last read (after import-key or corrections). No images re-read."),
     ("transcribe", "Transcribe local handwriting crops via an EDSL vision model or import instructor text."),
     ("grade-written", "Score transcripts or diagram crops against a rubric with an EDSL model. Returns draft scores for review."),
@@ -144,7 +146,14 @@ def cmd_import_survey(a, pr):
         edsl = _edsl()
         data = _remote(lambda: edsl.Survey.pull(a.coop), "pulling the survey from Expected Parrot").to_dict()
     elif a.survey:
-        data = _read_json(a.survey, "survey")
+        if Path(a.survey).suffix == ".ep":
+            from edsl import Survey
+            try:
+                data = Survey.load(str(a.survey)).to_dict()
+            except Exception as exc:
+                raise BubbleError("VALIDATION_ERROR", "Cannot open the EDSL Survey package.", exit_code=EXIT_VALIDATION) from exc
+        else:
+            data = _read_json(a.survey, "survey")
     else:
         raise BubbleError("USAGE_ERROR", "give --survey FILE or --coop UUID", exit_code=EXIT_USAGE)
     if a.paper_options:
@@ -426,7 +435,7 @@ def cmd_check_photo(a, pr):
     return reader.check_photo(pr.layout(), a.photo), []
 
 
-def _report(pr, raw):
+def _report(pr, raw, require_edsl=False):
     from . import reader
     layout = pr.layout()
     try:
@@ -436,6 +445,17 @@ def _report(pr, raw):
         raise BubbleError("VALIDATION_ERROR", str(e), exit_code=EXIT_VALIDATION)
     if not summary["graded"] and any(q["type"] not in fields.WRITTEN for q in layout["questions"]):
         warnings.append("no answer key imported: answers are captured but not graded")
+    from . import native
+    try:
+        summary["files"].update(native.export(pr))
+    except Exception as exc:
+        # The CSV/JSON report must remain usable even for custom or legacy survey JSON.
+        pr.path("results", "responses.ep").unlink(missing_ok=True)
+        pr.path("results", "assignments.csv").unlink(missing_ok=True)
+        reason = str(exc) if isinstance(exc, BubbleError) else type(exc).__name__
+        if require_edsl:
+            raise BubbleError("EXPORT_ERROR", reason, exit_code=EXIT_VALIDATION) from exc
+        warnings.append(f"Native EDSL export unavailable: {reason}")
     nxt = []
     if summary["answers_needing_review"]:
         nxt.append("bubblesheet review  (show each image to the instructor; use correct for marks or transcribe --text-file for handwriting)")
@@ -477,6 +497,21 @@ def cmd_written(a, pr):
     summary, _, warnings = _report(pr, pr.load("results", "raw.json"))
     return {"updated": changed, "written": summary["written"], "files": summary["files"],
             "next_steps": summary["next_steps"]}, warnings
+
+
+def cmd_preflight(a, pr):
+    from .preflight import run
+    profiles = _read_json(a.profiles, "synthetic profiles") if a.profiles else None
+    return run(pr, a.model, a.respondents, profiles, a.plan, a.reuse, a.compare)
+
+
+def cmd_export_edsl(a, pr):
+    raw = pr.load("results", "raw.json", required="Run: bubblesheet read")
+    summary, _, warnings = _report(pr, raw, require_edsl=True)
+    return {"path": summary["files"]["edsl_results"], "assignments": summary["files"]["assignments"],
+            "rows": summary["students_read"],
+            "missing_or_incomplete": summary["students_missing_or_incomplete"],
+            "answers_needing_review": summary["answers_needing_review"]}, warnings
 
 
 def cmd_grade(a, pr):
@@ -663,7 +698,7 @@ def build_parser():
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     question_options(sp)
     sp.add_argument("--rulers", help="JSON mapping numerical, demand, budget or distribution names to ruler settings.")
-    sp.add_argument("--survey")
+    sp.add_argument("--survey", help="EDSL Survey .ep file or JSON from Survey.to_dict().")
     sp.add_argument("--coop", help="Expected Parrot survey UUID or URL instead of --survey")
     sp.add_argument("--roster", required=True)
     sp.add_argument("--key")
@@ -676,7 +711,7 @@ def build_parser():
     sp.add_argument("--diagrams", help="JSON of paper drawing templates keyed by diagram question name.")
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     sp.add_argument("--rulers", help="JSON mapping numerical, demand, budget or distribution names to ruler settings.")
-    sp.add_argument("--survey")
+    sp.add_argument("--survey", help="EDSL Survey .ep file or JSON from Survey.to_dict().")
     sp.add_argument("--coop")
     sp.add_argument("--title")
     add("import-roster", cmd_import_roster).add_argument("--roster", required=True)
@@ -696,6 +731,14 @@ def build_parser():
     sp = add("read", cmd_read)
     sp.add_argument("inputs", nargs="*", help="PDFs, images or folders (default: the project's uploads/)")
     sp.add_argument("--overlays", action="store_true", help="also save each page with the detected marks drawn on it")
+    sp = add("preflight", cmd_preflight)
+    sp.add_argument("--model", action="append", default=[], help="Repeat for model comparisons. Sends a paid pilot unless --plan.")
+    sp.add_argument("--respondents", type=int, help="Synthetic students per model. Default one per profile.")
+    sp.add_argument("--profiles", help="JSON array of fictional trait objects. Never supply a real roster.")
+    sp.add_argument("--plan", action="store_true", help="Preview request counts locally without running any model.")
+    sp.add_argument("--reuse", action="store_true", help="Rescore saved pilot answers locally against the current key.")
+    sp.add_argument("--compare", action="store_true", help="Include aggregate paper results by assigned question.")
+    add("export-edsl", cmd_export_edsl)
     add("grade", cmd_grade)
     for command in ("transcribe", "grade-written"):
         sp = add(command, cmd_written)

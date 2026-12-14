@@ -25,7 +25,7 @@ in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 ## Input files
 
-- Survey JSON is the output of `Survey.to_dict()`. Use unique question names. See [paper question types](question-types.md) for grids, scales, linked rulers, structured handwriting, diagrams and the `demo --all-types` walkthrough. See the [ten-question pool](../example/quickstart/survey.json).
+- Use a native EDSL Survey saved as `.ep` or JSON from `Survey.to_dict()`. Use unique question names. See [paper question types](question-types.md) for grids, scales, linked rulers, structured handwriting, diagrams and the `demo --all-types` walkthrough. See the [ten-question pool](../example/quickstart/survey.json).
 - The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
 - The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
 
@@ -46,7 +46,9 @@ Use the following commands one step at a time. Only use `correct` with an instru
 | Command | What it does | Network |
 |---|---|---|
 | `setup` | import survey, roster, key; build sheets and the upload survey in one step | no |
-| `import-survey` | EDSL survey JSON (`Survey.to_dict()`) or `--coop UUID` | only with `--coop` |
+| `preflight` | [Pilot every question](preflight.md) with synthetic EDSL respondents. Use `--plan` to preview calls, `--reuse` to rescore or `--compare` to include paper answers | only with `--model` and without `--plan` |
+| `export-edsl` | Refresh `results/responses.ep` and `results/assignments.csv` from the last reading | no |
+| `import-survey` | EDSL Survey `.ep`, JSON (`Survey.to_dict()`) or `--coop UUID` | only with `--coop` |
 | `import-roster` | JSON `[{"id","name"}]` or CSV `id,name` | no |
 | `import-key` | `{question_name: option text or letter}`; validated against the survey | no |
 | `build-sheets` | `sheets/sheets.pdf`, `layout.json`, `questions.pdf` | no |
@@ -230,6 +232,8 @@ Use the **printed** number and letters when reviewing or correcting a student's
 response. `responses.csv` uses the printed order, including the list of wrong
 question numbers. `results.json` records the question names and selected option
 texts. `items.csv` aggregates responses by original question and option.
+
+The [native EDSL export](preflight.md#use-the-paper-data-in-edsl) records the printed version, the original question names and the status of each answer. Use `assignments.csv` to include students who returned no pages. Use `preflight --compare` to compare a saved pilot with valid answers to each assigned question.
 
 ## Troubleshooting
 

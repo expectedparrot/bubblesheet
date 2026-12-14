@@ -58,4 +58,4 @@ A correction regrades the saved reading. Show the actual change in pending items
 bubblesheet status --project exams/first-run
 ```
 
-Link to the gradebook and `results/items.csv`. Summarize what the instructor did and what remains open. Ask whether they want to try printing one page, create an exam from their own questions, or stop here. Wait before starting a real project. Use a fresh folder and run `bubblesheet guide --exam` for the real exam workflow.
+Link to the gradebook and `results/items.csv`. Show one example from `results/assignments.csv` of how an original question maps to a printed number. Point out that `results/responses.ep` preserves each student's version for EDSL analysis. Keep the practice tour local. Summarize what the instructor did and what remains open. Ask whether they want to try printing one page, create an exam from their own questions, or stop here. Wait before starting a real project. Use a fresh folder and run `bubblesheet guide --exam` for the real exam workflow.

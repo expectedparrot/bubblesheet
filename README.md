@@ -91,6 +91,12 @@ Scanning stays local. Model transcription sends cropped images through Expected 
 
 Use EDSL's `QuestionNumerical` with lower and upper bounds. You can mix rulers and bubbles on the same page. Allow for printing and scanning error when setting [rounding and grading tolerance](docs/cli.md#numerical-rulers).
 
+### Try the exam before you print
+
+Ask your agent to **“Plan a pilot with three fictional students per model. Show me the call count before running it.”** The optional [EDSL pilot](docs/preflight.md) tries every question in the pool. It highlights common wrong answers, possible wording problems and disagreements with your key. A live pilot sends exam material and fictional profiles through Expected Parrot and may incur model charges. The key and student records stay local.
+
+After scanning, ask **“Compare the class with the pilot, question by question.”** If only 12 of 30 students got a question and 10 answered, the report shows **10 / 12 answered**. The other 18 never received it. Different versions may have different difficulty.
+
 ### One answer key for every version
 
 You can sample questions, shuffle their order, and shuffle the choices independently. Sampling gives every student a distinct set without repeats within a set. Students can have some questions in common. BubbleSheet tells you if the pool is too small to give everyone a different set.
@@ -112,6 +118,8 @@ When the reader flags a blank, faint mark, or multiple answers, your agent shows
 
 | Ask your agent to show you | Where it lives in the exam folder |
 |---|---|
+| Each assigned question, its printed number, choices and response status | `results/assignments.csv` |
+| [Native EDSL Results](docs/preflight.md#use-the-paper-data-in-edsl) with each student's version and original question names | `results/responses.ep` |
 | Scores and printed answers for each student | `results/responses.csv` |
 | Handwriting, transcripts, and draft rubric scores | `results/writing/`, `results/written.json`, `results/written-grades.csv` |
 | How often each choice was selected across versions | `results/items.csv` |

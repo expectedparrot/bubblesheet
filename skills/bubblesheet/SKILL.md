@@ -98,6 +98,12 @@ Tell the instructor:
 - Suggest `bubblesheet simulate --project DIR --phone` if they want to see the reader tested on fake
   photos first. `silent_errors` in its result must be 0.
 
+### Optional EDSL pilot
+
+Accept a native Survey `.ep` file or survey JSON. A roster is optional for `import-survey`, `import-key` and `preflight`. Run `preflight --project DIR --model NAME --respondents 3 --plan` to preview the number of model calls. Confirm authorization to send exam content and fictional traits and incur model costs before removing `--plan`. Repeat `--model` for comparisons. Never use real students as pilot profiles. The answer key stays local. Show `preflight/report.html`, discuss possible wording and key issues, and let the instructor decide any changes. Model scores may differ from class performance.
+
+After a key change, use `preflight --project DIR --reuse`. After scanning, use `preflight --project DIR --compare` to compare the saved pilot with the class without further model calls. Report valid responses and assignment counts per original question. Avoid inferring equal difficulty across versions.
+
 ### Written answers
 
 For EDSL `QuestionFreeText`, use `--lines lines.json` on `setup` or `import-survey`. Map original names to line counts, for example `{"term": 1, "short": 6, "essay": 38}`. The default is six. Exclude these questions from the answer key. Inspect the page breaks and check each student's page count. Scan all pages in one `read` call.
@@ -186,6 +192,8 @@ Go through the result with the instructor in this order:
 
 If the key arrives or changes after reading: `bubblesheet import-key --key key.json`, then
 `bubblesheet grade` (no images are re-read).
+
+For EDSL analysis use `results/responses.ep` and `scenario.answer_status` by question name. A null can mean the student never received the question. For all assigned questions, including students with no submission, use `results/assignments.csv`. Both include a version ID. If needed, regenerate them with `export-edsl --project DIR`. Keep both private.
 
 Finish by telling the instructor where `results/responses.csv` is, how many answers were corrected by
 them, and anything still open.

@@ -265,6 +265,9 @@ class TypesTest(unittest.TestCase):
         self.assertEqual(sim["of_those_read_correctly"], sim["clearly_marked_answers"])
         read = self.command("read", self.pr.path("simulation", "scan.pdf"))
         self.assertFalse(read["students_missing_or_incomplete"])
+        from edsl import FileStore, Results
+        native = Results.load(read["files"]["edsl_results"])
+        self.assertTrue(any(isinstance(row.answer["graph"], FileStore) for row in native))
         self.assertEqual(read["answers_needing_review"], self.command("status")["answers_needing_review"])
         for r in self.results():
             self.assertEqual(set(r["answer"]), set(r["printed_order"]))
@@ -495,3 +498,141 @@ class TypesTest(unittest.TestCase):
             self.assertEqual(record["answer"]["change"], 6)
             self.assertEqual(record["work"], {"change": None})
             self.assertEqual(len(record["graph_images"]), 2)
+
+    def test_edsl_results_regrade_and_sampling(self):
+        from edsl import Results
+        from bubblesheet import from_paper
+        survey = [dict(question_name=f"q{i}", question_text="Choose one.", question_options=["Alpha", "Beta"])
+                  for i in range(4)]
+        key = {q["question_name"]: "Beta" for q in survey}
+        layout = self.setup_exam(survey, key, students=3, extra=["--sample", "2"])
+        summary = self.scan(lambda sid, q, page: [] if sid == "0" else [q["options"].index("Beta")])
+        path = summary["files"]["edsl_results"]
+        results = Results.load(path)
+        self.assertEqual(len(results), 3)
+        self.assertEqual(len({r.scenario["version_id"] for r in results}), 3)
+        self.assertEqual(results.select("scenario.score").to_list(), [0, 2, 2])
+        for r in results:
+            sid = r.agent.traits["student_id"]
+            assigned = [q["name"] for q in printed_questions(layout, sid)]
+            self.assertEqual(r.scenario["printed_order"], assigned)
+            self.assertEqual(r.scenario["source"], "paper")
+            self.assertEqual(set(r.answer), set(key))
+            for name in key.keys() - set(assigned):
+                self.assertIsNone(r.answer[name])
+                self.assertEqual(r.scenario["answer_status"][name], "not_assigned")
+            for q in printed_questions(layout, sid):
+                n = q["name"]
+                self.assertEqual(r.scenario["printed_options"][n], q["options"])
+                self.assertEqual(r.scenario["answer_status"][n], "blank" if sid == "0" else "answered")
+                self.assertEqual(r.scenario["points"][n], float(sid != "0"))
+        first = printed_questions(layout, "0")[0]
+        self.command("correct", "--student", "0", "--question", "1", "--answer",
+                     first["labels"][first["options"].index("Beta")])
+        refreshed = Results.load(path)
+        self.assertEqual(refreshed[0].scenario["score"], 1)
+        self.assertEqual(refreshed[0].scenario["corrected"], [first["name"]])
+        self.assertEqual(len(refreshed[0].scenario["needs_review"]), 1)
+        self.assertEqual(from_paper(self.pr.root)[0].answer, refreshed[0].answer)
+        self.assertEqual(self.command("export-edsl")["rows"], 3)
+        self.assertEqual(refreshed[0].scenario["answer_status"][first["name"]], "answered")
+
+    def test_pilot_and_sampled_paper_comparison(self):
+        import csv
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from edsl import Model, Results
+        survey = [dict(question_name=f"secret{i}", question_text=f"Choose one for {i}.",
+                       question_options=["Alpha", "Beta"]) for i in range(6)]
+        key = {q["question_name"]: "Beta" for q in survey}
+        layout = self.setup_exam(survey, key, students=3, extra=["--sample", "2"])
+        with patch("bubblesheet.pilot.interviews") as run:
+            plan = self.command("preflight", "--model", "test", "--plan")
+            self.assertEqual(plan["planned_model_calls"], 6)
+            self.assertFalse(plan["sent"])
+            self.command("preflight", "--model", "test", "--compare", code=3)
+            run.assert_not_called()
+
+            def interviews(spec):
+                payload = json.dumps(spec)
+                self.assertNotIn("secret", payload)
+                self.assertNotIn("Student 0", payload)
+                self.assertNotIn("key", payload)
+                rows = []
+                for i, batch in enumerate(spec["batches"]):
+                    data = {item["id"]: {"answer": "Alpha", "concern": "<script>"} for item in batch}
+                    for traits in spec["agents"]:
+                        rows.append(SimpleNamespace(model=Model("test"), agent=SimpleNamespace(traits=traits),
+                                                    scenario={"batch_id": i}, answer={"response": json.dumps(data)}))
+                return rows[::-1]
+
+            run.side_effect = interviews
+            run_data = self.command("preflight", "--model", "test")
+            files = run_data["files"]
+            self.assertEqual(len(Results.load(files["edsl_results"])), 3)
+            self.assertIn("&lt;script&gt;", Path(files["report"]).read_text())
+            item = json.loads(Path(files["json"]).read_text())["items"][0]
+            self.assertEqual(item["key"], "Beta")
+            self.assertIn("Majority missed key (test)", item["flags"])
+            self.assertEqual(item["simulated"]["popular_distractors"][0]["count"], 3)
+            self.scan(lambda sid, q, page: [] if sid == "0" else [q["options"].index("Alpha")])
+            # Submit two out of the three papers. One is entirely blank.
+            with pymupdf.open(self.pr.path("scan.pdf")) as pdf:
+                pdf.select([0, 1])
+                pdf.save(self.pr.path("two.pdf"))
+            read = self.command("read", self.pr.path("two.pdf"))
+            with open(read["files"]["assignments"], encoding="utf-8-sig") as f:
+                assignments = list(csv.DictReader(f))
+            self.assertEqual(len(assignments), 6)
+            self.assertEqual(sum(a["status"] == "no_submission" for a in assignments), 2)
+            self.assertEqual(len(Results.load(read["files"]["edsl_results"])), 2)
+            self.command("import-key", "--key", self.pr.save(dict.fromkeys(key, "Alpha"), "new-key.json"))
+            self.assertTrue(self.command("preflight", "--compare")["reused"])
+            items = json.loads(Path(files["json"]).read_text())["items"]
+            self.assertEqual(sum(i["paper"]["assigned"] for i in items), 6)
+            self.assertEqual(sum(i["paper"]["answered"] for i in items), 2)
+            assigned = [q["name"] for q in printed_questions(layout, "1")]
+            for i in items:
+                self.assertEqual(sum(i["paper"]["status_counts"].values()), 3)
+                self.assertEqual(i["simulated"]["mean_credit"], 1)
+                self.assertEqual(i["paper"]["mean_credit"], 1 if i["name"] in assigned else None)
+            run.assert_called_once()
+            run.side_effect = None
+            run.return_value = []
+            self.command("preflight", "--model", "test", code=6)
+            self.assertTrue(self.command("preflight", "--reuse")["reused"])
+            survey[0]["question_text"] = "Changed."
+            self.command("import-survey", "--survey", self.pr.save(survey, "changed.json"))
+            self.command("preflight", "--reuse", code=5)
+
+    def test_preflight_from_native_survey_without_roster(self):
+        from unittest.mock import patch
+        from edsl import Jobs, Model, Results
+        path = self.pr.path("input.ep")
+        Survey([Question.example("yes_no")]).save(str(path))
+        self.command("import-survey", "--survey", path)
+        model = Model("test", canned_response=json.dumps({"i1": {"answer": "Yes"}}))
+        run = Jobs.run
+
+        def offline(job, **kwargs):
+            self.assertEqual(kwargs["remote_inference_results_visibility"], "private")
+            return run(job, disable_remote_inference=True, cache=False,
+                       disable_remote_cache=True, stop_on_exception=True)
+
+        with patch.object(Jobs, "run", offline), patch("edsl.Model", return_value=model):
+            data = self.command("preflight", "--model", "test", "--respondents", "1")
+        self.assertEqual(Results.load(data["files"]["edsl_results"])[0].answer["is_it_equal"], "Yes")
+
+    def test_partial_written_submission(self):
+        from edsl import Results
+        self.pr = Project(self.pr.path("demo"))
+        self.command("demo", "--written")
+        with pymupdf.open(self.pr.path("sheets", "sheets.pdf")) as doc:
+            doc.select([0])
+            doc.save(self.pr.path("one.pdf"))
+        read = self.command("read", self.pr.path("one.pdf"))
+        results = Results.load(read["files"]["edsl_results"])
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].scenario["answer_status"], dict(
+            cost="blank", term="pending_transcription", example="pending_transcription", essay="missing_page"))
+        self.assertTrue(results[0].scenario["missing_pages"])
