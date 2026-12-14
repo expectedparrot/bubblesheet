@@ -25,7 +25,7 @@ in your environment for `deploy`, `fetch` and imports using `--coop`.
 
 ## Input files
 
-- Survey JSON is the output of `Survey.to_dict()`. Use fixed options, bounded numerical questions or free text and a unique question name for each item. See the [ten-question pool](../example/quickstart/survey.json).
+- Survey JSON is the output of `Survey.to_dict()`. Use unique question names. See [paper question types](question-types.md) for grids, scales, linked rulers, structured handwriting, diagrams and the `demo --all-types` walkthrough. See the [ten-question pool](../example/quickstart/survey.json).
 - The roster can be [JSON](../example/quickstart/roster.json) or CSV with `id,name` columns. Keep IDs unique and stable.
 - The [answer key](../example/quickstart/key.json) is a JSON object keyed by question name. Use an option's exact text or original label. For checkboxes, use an array of correct options. The reader can capture answers before you import a key.
 
@@ -59,7 +59,7 @@ Use the following commands one step at a time. Only use `correct` with an instru
 | `correct` | record an instructor-confirmed answer and regrade | no |
 | `grade` | re-run reporting after a key or correction change, without re-reading images | no |
 | `transcribe` | store text from handwriting crops or a local text file | only with `--model` |
-| `grade-written` | request rubric scores and feedback on saved transcripts | yes |
+| `grade-written` | request rubric scores on transcripts or diagram crops | yes |
 | `status` | stage of the project and next steps | no |
 | `simulate [--phone]` | fake scans/photos with known answers, read them, report accuracy | no |
 

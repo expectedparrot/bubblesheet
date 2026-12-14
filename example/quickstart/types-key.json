@@ -1,0 +1,33 @@
+{
+ "shifts": {
+  "A frost destroys coffee plants": "Supply",
+  "More people start drinking coffee": "Demand",
+  "Roasting costs fall": "Supply"
+ },
+ "values": {
+  "order": [
+   "Cy values it at $30",
+   "Ava values it at $20",
+   "Bo values it at $15"
+  ],
+  "scoring": "pairs"
+ },
+ "shortage": "Yes",
+ "fixed": [
+  "Monthly rent",
+  "Annual license fee"
+ ],
+ "spend": {
+  "Rent": 50,
+  "Labor": 50
+ },
+ "forecast": {
+  "Sells out": 0.75,
+  "Stock remains": 0.25
+ },
+ "cups": {
+  "$1.50": 3,
+  "$2.50": 2,
+  "$3.50": 1
+ }
+}

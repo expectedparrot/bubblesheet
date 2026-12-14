@@ -5,6 +5,7 @@ import random
 import secrets
 import string
 
+from . import fields, grids, series
 from .envelope import BubbleError, EXIT_VALIDATION
 
 
@@ -55,8 +56,13 @@ def assign(pool, students, config):
         for index in selected:
             q = pool[index]
             order = list(range(len(q["options"])))
-            if config["shuffle_options"] and q["type"] != "numerical":
+            if config["shuffle_options"] and q["type"] != "numerical" and q["type"] not in grids.FIXED:
+                pinned = q["type"] in fields.OTHER
+                if pinned:
+                    order.pop()
                 rng("options", q["name"]).shuffle(order)
+                if pinned:
+                    order.append(len(order))
             forms[sid].append({"question_name": q["name"], "option_order": order})
     return forms
 
@@ -70,11 +76,14 @@ def printed_questions(layout, sid):
     for slot, entry in zip(layout["slots"], layout["forms"][sid]):
         q = pool[entry["question_name"]]
         order = entry["option_order"]
-        shuffle = layout["randomization"]["shuffle_options"] and q["type"] != "numerical"
+        shuffle = (layout["randomization"]["shuffle_options"] and q["type"] != "numerical"
+                   and (q["type"] not in grids.FIXED or layout.get("version", 0) < 7))
         labels = list(string.ascii_uppercase[:len(order)]) if shuffle else q["labels"]
         # Inline coordinates depend on the assigned question and its choice order.
         position = entry.get("slot", slot).copy()
         position["bubbles"] = entry["bubbles"] if "bubbles" in entry else slot["bubbles"][:len(order)]
+        if "boxes" in entry:
+            position["boxes"] = entry["boxes"]
         printed.append(dict(q, **position,
                             labels=labels, options=[q["options"][i] for i in order], option_order=order))
     return printed
@@ -97,6 +106,11 @@ def page_count(layout, sid):
 
 def original_indexes(q, marked):
     """Convert printed marks to original survey indexes, preserving uncertain answers."""
-    if marked is None or "option_order" not in q or q["type"] == "numerical":
+    if marked is None or "option_order" not in q or q["type"] in series.TYPES | {"numerical"}:
         return marked
+    if q["type"] == "matrix":
+        return marked
+    if q["type"] == "rank":
+        n = q["columns"]
+        return sorted(q["option_order"][j // n] * n + j % n for j in marked)
     return sorted(q["option_order"][i] for i in marked)

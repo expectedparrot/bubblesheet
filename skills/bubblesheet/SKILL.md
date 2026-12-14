@@ -43,6 +43,15 @@ Every command prints one JSON envelope on stdout and nothing else:
 - `bubblesheet status --project DIR` tells you where an exam stands. Run it first in any new session.
 - `bubblesheet commands` lists commands; `bubblesheet <command> --help` returns the options (also JSON).
 
+## Additional paper types
+
+Use `demo --all-types --project NEW_FOLDER` for a worked example. Inspect the saved survey, key and rubric. Omit placement flags for automatic inline layout. Check all student page counts. Unsupported questions stop import.
+
+- Matrix keys and corrections map each row to an original option. Rank keys and corrections are ordered option arrays. A rank key can also use `{"order":["X","Y","Z"],"scoring":"pairs"}`. Review repeated ranks or items. Yes/no, Likert and linear scales preserve order. Top K requires exactly K choices.
+- Use `--lines FILE` for list lengths. Import structured transcripts with `transcribe --text-file` as a JSON array for a list, a JSON object for a dictionary, or plain text for an Other write-in. Check both marks and text. Omit list, dictionary, free text and diagram questions from the objective key.
+- Budget, distribution and demand use one ruler per row. Use JSON objects for keys and corrections. Enter budget amounts, probabilities summing to one, or quantities keyed by prices like `"$1.50"`. Confirm totals against the raw readings. Demand defaults to 0–20. Use `--rulers FILE` to override its maximum.
+- For diagrams pass `--diagrams FILE`, e.g. `{"graph":{"template":"supply_demand","height_mm":85}}`. Choices are blank, cartesian, grid, supply_demand and annotation with an image path. Check the drawing crops, including possible blanks. Skip transcription. Obtain approval before sending diagram crops with a rubric via `grade-written --model VISION_MODEL`. Have the instructor review draft points and feedback.
+
 ## Stage 1: set up the exam (before exam day)
 
 Gather three things from the instructor:

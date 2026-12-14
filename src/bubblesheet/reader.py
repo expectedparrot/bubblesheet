@@ -8,7 +8,7 @@ import numpy as np
 
 from .envelope import BubbleError
 from .forms import original_indexes, printed_questions, on_page, page_count
-from . import writing
+from . import diagrams, fields, grids, series, writing
 from .rulers import continuous, label, number, read_x, reported, ruler_key
 
 PX = 8                 # pixels per mm in the straightened page (about 200 dpi)
@@ -174,7 +174,15 @@ def align_questions(dark, layout, page_no):
         return None, "page is not lying flat (curled or folded)"
     out = []
     for q in qs:
-        if q["type"] == "free_text":
+        if "boxes" in q:
+            # Follow the local page displacement at each field's center.
+            boxes = []
+            for box in q["boxes"]:
+                center = np.array([[(box["left"] + box["right"])/2, (box["start"] + box["bottom"])/2]])
+                dx, dy = (terms(center / 100.0) @ coef)[0]
+                boxes.append({k: v + (dx if k in ("left", "right") else dy) for k, v in box.items()})
+            q = dict(q, boxes=boxes)
+        if not q["bubbles"]:
             out.append(q)
             continue
         b = np.array(q["bubbles"], dtype=float)
@@ -258,6 +266,9 @@ def classify_page(scores, questions):
         marked = [j for j, v in enumerate(s) if v >= mark_t]
         faint = [j for j, v in enumerate(s) if faint_t <= v < mark_t]
         issue = None
+        if q["type"] in grids.TYPES:
+            out[q["name"]] = grids.decide(q, marked, faint)
+            continue
         if q["multi"]:
             picked = marked
             # select-all boxes are judged one by one, so be stricter: a box much
@@ -284,6 +295,12 @@ def classify_page(scores, questions):
 
 # ---------------------------------------------------------------- helpers
 def letters(q, picked):
+    if q["type"] in series.TYPES:
+        if not picked:
+            return ""
+        return grids.display(series.decode(q, picked) or dict(zip(q["series"], picked)))
+    if q["type"] in grids.TYPES:
+        return "" if picked == [] else grids.display(grids.decode(q, picked))
     if picked is None:
         return "?"
     if continuous(q):
@@ -293,6 +310,10 @@ def letters(q, picked):
 
 
 def to_answer(q, picked):
+    if q["type"] in series.TYPES:
+        return series.decode(q, picked)
+    if q["type"] in grids.TYPES:
+        return grids.decode(q, picked)
     if picked is None:
         return None
     if continuous(q):
@@ -306,6 +327,10 @@ def parse_letters(q, text):
     text = text.strip()
     if text in ("-", ""):
         return []                                    # a confirmed blank
+    if q["type"] in series.TYPES:
+        return series.encode(q, json.loads(text))
+    if q["type"] in grids.TYPES:
+        return grids.encode(q, json.loads(text))
     if continuous(q):
         value = number(text)
         if not number(q["labels"][0]) <= value <= number(q["labels"][-1]):
@@ -320,13 +345,30 @@ def parse_letters(q, text):
         if part not in labels:
             raise ValueError(f"{text!r} is not valid for question {q['number']}")
         picked.append(labels.index(part))
+    if q["type"] in {"top_k", "checkbox_with_other"}:
+        validate_count(q, picked)
     return sorted(set(picked))
+
+
+def validate_count(q, indexes):
+    lo, hi = q.get("min_selections") or 0, q.get("max_selections")
+    if hi is None:
+        hi = len(q["options"])
+    if not lo <= len(set(indexes)) <= hi or len(set(indexes)) != len(indexes):
+        raise ValueError(f"{q['name']} needs {lo} to {hi} distinct selections")
 
 
 def grading_key(q, value):
     """Return accepted indexes, or a (target, tolerance) pair for continuous rulers."""
-    if q["type"] == "free_text":
+    if q["type"] in fields.WRITTEN:
         raise BubbleError("VALIDATION_ERROR", f"{q['name']} is written. Supply a rubric later with grade-written.", exit_code=5)
+    if q["type"] in grids.TYPES | series.TYPES:
+        try:
+            if q["type"] in series.TYPES:
+                return series.encode(q, value)
+            return grids.key(q, value)
+        except ValueError as exc:
+            raise BubbleError("VALIDATION_ERROR", f"answer key for {q['name']}: {exc}", exit_code=5) from exc
     if q["type"] == "numerical":
         return ruler_key(q, value)
     values = value if isinstance(value, list) else [value]
@@ -339,10 +381,17 @@ def grading_key(q, value):
             idx.append(q["labels"].index(str(v).upper()))
         else:
             raise BubbleError("VALIDATION_ERROR", f"answer key for {q['name']}: {v!r} is not one of its options", exit_code=5)
+    if q["type"] in {"top_k", "checkbox_with_other"}:
+        try:
+            validate_count(q, idx)
+        except ValueError as exc:
+            raise BubbleError("VALIDATION_ERROR", str(exc), exit_code=5) from exc
     return sorted(set(idx))
 
 
 def display_key(q, key):
+    if q["type"] in grids.TYPES:
+        return grids.display(key["answer"]) if key else ""
     if continuous(q) and key:
         target, tolerance = key
         return label(target) + (f" +/- {label(tolerance)}" if tolerance else "")
@@ -364,11 +413,17 @@ def save_overlay(page, layout, questions, decisions, path):
     img = cv2.cvtColor(page, cv2.COLOR_GRAY2BGR)
     r = int(layout["bubble_r_mm"] * PX) + 4
     for q in questions:
-        if q["type"] == "free_text":
+        if not q["bubbles"]:
             continue
         picked, issue, seen = decisions[q["name"]]
-        for j in seen:
-            if "ruler_mode" in q:
+        for i, j in enumerate(seen):
+            if q["type"] in series.TYPES:
+                if j is None:
+                    continue
+                scale = series.ruler(q, i)
+                x, y = (np.interp(j, scale["options"], coords) for coords in zip(*scale["bubbles"]))
+                ok = issue is None
+            elif "ruler_mode" in q:
                 x, y = (np.interp(j, q["options"], coords) for coords in zip(*q["bubbles"]))
                 ok = issue is None
             else:
@@ -402,7 +457,13 @@ def write_form_keys(layout, key, path):
                 name = q["name"]
                 original = pool[name]
                 original_key = display_key(original, indexes.get(name, []))
-                if continuous(q):
+                if q["type"] in series.TYPES:
+                    mapping = grids.display(q["series"])
+                    printed_key = original_key
+                elif q["type"] in grids.TYPES:
+                    mapping = grids.display(grids.rows(q))
+                    printed_key = original_key
+                elif continuous(q):
                     mapping = f"continuous {q['labels'][0]} to {q['labels'][-1]}"
                     printed_key = original_key
                 else:
@@ -437,6 +498,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
     picked = {sid: {} for sid in roster}
     measurements = {sid: {} for sid in roster}
     written = {sid: {} for sid in roster}
+    ink = {sid: {} for sid in roster}
     issues = {sid: {} for sid in roster}
     pages_seen = {sid: [] for sid in roster}
     problems, n_inputs = [], 0
@@ -479,12 +541,27 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
         else:
             pages_seen[sid].append(page_no)
 
-        choices = [q for q in qs if q["type"] not in ("numerical", "free_text")]
+        choices = [q for q in qs if q["bubbles"] and q["type"] not in series.TYPES | {"numerical"}]
         decisions = classify_page(bubble_scores(info["dark"], layout, choices), choices) if choices else {}
         for q in qs:
+            if "boxes" in q:
+                written[sid][q["name"]] = {str(i): writing.crop(page, box, PX, out)
+                                           for i, box in enumerate(q["boxes"])}
+                if q["type"] in fields.STRUCTURED:
+                    continue
+                box = q["boxes"][0]
+                area = info["dark"][int((box["start"]+1)*PX):int((box["bottom"]-1)*PX),
+                                    int((box["left"]+1)*PX):int((box["right"]-1)*PX)]
+                threshold = .49 if q["type"] == "diagram" else .35
+                ink[sid][q["name"]] = bool(np.count_nonzero(area > threshold) > 8)
+                if q["type"] == "diagram":
+                    continue
             if q["type"] == "free_text":
                 written[sid].setdefault(q["name"], {})[str(page_no)] = writing.crop(page, q, PX, out)
                 continue
+            if q["type"] in series.TYPES:
+                decisions[q["name"]] = series.read(info["dark"], q, PX)
+                measurements[sid][q["name"]] = dict(zip(q["series"], decisions[q["name"]][2]))
             if q["type"] == "numerical":
                 decisions[q["name"]] = read_x(info["dark"], q, PX)
             idx, issue, seen = decisions[q["name"]]
@@ -499,7 +576,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
             save_overlay(page, layout, qs, decisions, out / "overlays" / f"{safe(sid)}_p{page_no}.jpg")
 
     return {"form_id": layout["survey_id"], "inputs": n_inputs, "picked": picked, "issues": issues,
-            "pages_seen": pages_seen, "problems": problems, "measurements": measurements, "written": written}
+            "pages_seen": pages_seen, "problems": problems, "measurements": measurements, "written": written, "ink": ink}
 
 
 # ---------------------------------------------------------------- report: raw + key + corrections -> files
@@ -533,11 +610,17 @@ def report(layout, raw, out, key=None, corrections=None):
         unknown = [n for n in key if n not in by_name]
         if unknown:
             warnings.append(f"answer key has entries for questions not on the sheet: {', '.join(unknown)}")
-        unkeyed = [q["name"] for q in questions if q["type"] != "free_text" and q["name"] not in key_idx]
+        unkeyed = [q["name"] for q in questions if q["type"] not in fields.WRITTEN and q["name"] not in key_idx]
         if unkeyed:
             warnings.append(f"{len(unkeyed)} question(s) have no key and are not graded: {', '.join(unkeyed[:10])}")
 
-    def correct(q, idx):
+    def credit(q, idx, sid):
+        if q["type"] in fields.OTHER and q["name"] in issues[sid]:
+            return 0
+        if q["type"] in series.TYPES:
+            return idx == key_idx[q["name"]]
+        if q["type"] in grids.TYPES:
+            return grids.credit(q, idx, key_idx[q["name"]])
         if continuous(q):
             target, tolerance = key_idx[q["name"]]
             return bool(idx) and abs(number(to_answer(q, idx)) - target) <= tolerance
@@ -551,6 +634,33 @@ def report(layout, raw, out, key=None, corrections=None):
     header += [str(q["number"]) for q in layout.get("slots", questions)]
     original = {sid: {name: original_indexes(printed[sid][name], marks) for name, marks in answers.items()}
                 for sid, answers in picked.items()}
+    field_answers, drawings = {}, {}
+    for r in written:
+        sid, name = r["student_id"], r["question_name"]
+        q = by_name[name]
+        if q["type"] == "diagram" and not r["missing_pages"]:
+            drawings[sid, name] = r["parts"][0]["image"]
+        if r["missing_pages"] or q["type"] not in fields.TYPES:
+            continue
+        if q["type"] in fields.OTHER:
+            answer, issue = fields.with_other(q, original[sid].get(name), r["text"],
+                                              raw.get("ink", {}).get(sid, {}).get(name))
+        else:
+            answer, issue = r.get("answer"), ", ".join(r.get("issues", []))
+        field_answers[sid, name] = answer
+        if issue:
+            part = next((p for p in r["parts"] if issue.startswith(p["field"] + " needs ")), r["parts"][0])
+            issues[sid].setdefault(name, [issue, part["image"]])
+
+    def answer_for(sid, name):
+        if by_name[name]["type"] == "diagram":
+            return diagrams.answer(writing.verified(out, drawings[sid, name])) if (sid, name) in drawings else None
+        if by_name[name]["type"] in fields.TYPES:
+            return field_answers.get((sid, name))
+        if by_name[name]["type"] == "free_text":
+            return texts.get((sid, name))
+        return to_answer(by_name[name], original[sid].get(name))
+
     rows, results = [], []
     for sid, name in roster.items():
         if not raw["pages_seen"][sid]:
@@ -560,8 +670,7 @@ def report(layout, raw, out, key=None, corrections=None):
         assigned = printed[sid].values()
         row = [sid, name, f"{len(raw['pages_seen'][sid])}/{n_pages}", len(issues[sid])]
         rec = {"student_id": sid, "name": name,
-               "answer": {n: texts.get((sid, n)) if by_name[n]["type"] == "free_text" else
-                          to_answer(by_name[n], original[sid].get(n)) for n in printed[sid]},
+               "answer": {n: answer_for(sid, n) for n in printed[sid]},
                "needs_review": {n: v[0] for n, v in issues[sid].items()},
                "corrected": corrected.get(sid, [])}
         if raw.get("measurements", {}).get(sid):
@@ -570,12 +679,23 @@ def report(layout, raw, out, key=None, corrections=None):
             rec["printed_order"] = list(printed[sid])
         if key_idx:
             graded = [q for q in assigned if q["name"] in key_idx]
-            wrong = [q for q in graded if not correct(q, original[sid].get(q["name"]))]
-            score = len(graded) - len(wrong)
+            points = {q["name"]: credit(by_name[q["name"]], original[sid].get(q["name"]), sid) for q in graded}
+            wrong = [q for q in graded if points[q["name"]] < 1]
+            score = round(sum(points.values()), 8)
+            if any(q["type"] in grids.TYPES for q in graded):
+                rec["points"] = {k: float(v) for k, v in points.items()}
+            for q in graded:
+                if q["type"] == "matrix":
+                    expected = key_idx[q["name"]]["answer"]
+                    actual = rec["answer"][q["name"]] or {}
+                    rec.setdefault("matrix_rows", {})[q["name"]] = {item: actual.get(item) == v
+                                                                    for item, v in expected.items()}
             row += [score, len(graded), round(100 * score / len(graded), 1) if graded else "",
                     " ".join(str(q["number"]) for q in wrong)]
             rec.update(score=score, out_of=len(graded), wrong=[q["name"] for q in wrong])
-        row += [writing.cell(texts.get((sid, q["name"]))) if q["type"] == "free_text" else
+        row += [drawings.get((sid, q["name"]), "") if q["type"] == "diagram" else
+                grids.display(rec["answer"][q["name"]]) if q["type"] in fields.TYPES else
+                writing.cell(texts.get((sid, q["name"]))) if q["type"] == "free_text" else
                 letters(q, ans[q["name"]]) if q["name"] in ans else "" for q in assigned]
         rows.append(row)
         results.append(rec)
@@ -586,10 +706,22 @@ def report(layout, raw, out, key=None, corrections=None):
     for sid in roster:
         for name, (issue, crop) in issues[sid].items():
             q = printed[sid][name]
+            valid = q["labels"]
+            if continuous(q):
+                valid = {"min": q["options"][0], "max": q["options"][-1]}
+            elif q["type"] in grids.TYPES:
+                valid = {"items": grids.rows(q), "options": q["options"], "columns": q["columns"]}
+            elif q["type"] in series.TYPES:
+                valid = {"keys": q["series"], "ticks": q["scale"]["options"],
+                         "unit": "probability (0 to 1)" if q["type"] == "distribution" else "printed units"}
+            elif q["type"] in fields.STRUCTURED:
+                valid = q["fields"]
             review.append({"student_id": sid, "name": roster[sid], "question": q["number"], "question_name": name,
-                           "issue": issue, "detected": letters(q, picked[sid][name]),
-                           "valid_answers": {"min": q["options"][0], "max": q["options"][-1]} if continuous(q) else q["labels"],
-                           "choose": "any value in range" if continuous(q) else "one tick" if q["type"] == "numerical"
+                           "issue": issue, "detected": letters(q, picked[sid].get(name)),
+                           "valid_answers": valid,
+                           "choose": series.hint(q) if q["type"] in series.TYPES
+                           else "correct transcript with transcribe --text-file" if crop.startswith("writing/")
+                           else grids.hint(q) if q["type"] in grids.TYPES else "any value in range" if continuous(q) else "one tick" if q["type"] == "numerical"
                            else "any number" if q["multi"] else "one",
                            "image": str(out / crop)})
     review.sort(key=lambda r: (r["name"], r["question"]))
@@ -617,10 +749,11 @@ def report(layout, raw, out, key=None, corrections=None):
         for q in questions:
             if q["name"] not in key_idx:
                 continue
-            got = [original[sid][q["name"]] for sid in roster if q["name"] in original[sid]]
-            counts = [] if continuous(q) else [
+            respondents = [sid for sid in roster if q["name"] in original[sid]]
+            got = [original[sid][q["name"]] for sid in respondents]
+            counts = [] if continuous(q) or q["type"] in grids.TYPES | series.TYPES else [
                 sum(1 for g in got if g is not None and j in g) for j in range(len(q["labels"]))]
-            right = sum(1 for g in got if correct(q, g))
+            right = sum(1 for sid, g in zip(respondents, got) if credit(q, g, sid) == 1)
             items.append([q["number"], q["name"], display_key(q, key_idx[q["name"]]),
                           len(got), round(100 * right / len(got), 1) if got else "",
                           "  ".join(f"{l}:{c}" for l, c in zip(q["labels"], counts))])
@@ -646,7 +779,10 @@ def report(layout, raw, out, key=None, corrections=None):
         files["written"] = str(out / "written.json")
         files["written_grades"] = str(out / "written-grades.csv")
         summary["written"] = writing.counts(written)
-        warnings.append("Written answers are excluded from objective scores. Use transcribe, then grade-written with a rubric.")
+        if summary["written"]["diagrams"]:
+            warnings.append("Review diagram crops in written.json. A diagram rubric sends the crop to a vision model.")
+        if any(r.get("type") in fields.WRITTEN - {"diagram"} for r in written):
+            warnings.append("Written responses have separate rubric scores. Use transcribe, then grade-written.")
     if pct:
         summary["score_summary"] = {"mean_percent": round(sum(pct) / len(pct), 1), "min_percent": min(pct),
                                     "max_percent": max(pct),

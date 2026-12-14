@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import pymupdf
 
+from . import fields, grids, series
 from .forms import printed_questions, on_page, page_count
 from .rulers import continuous
 
@@ -104,9 +105,38 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                         cv2.putText(img, line, (int(21*S), int((q["start"]+8+9*i)*S)),
                                     cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.15, dark, 2, cv2.LINE_AA)
                     continue
+                if q["type"] == "diagram":
+                    box = q["boxes"][0]
+                    for sign in (-1, 1):
+                        x = (box["left"] + box["right"])/2
+                        y = (box["start"] + box["bottom"])/2
+                        cv2.line(img, (int((x-45)*S), int((y-15*sign)*S)), (int((x+45)*S), int((y+15*sign)*S)),
+                                 dark, 3, cv2.LINE_AA)
+                    continue
+                if q["type"] in fields.STRUCTURED:
+                    for i, box in enumerate(q["boxes"]):
+                        cv2.putText(img, f"Item {i+1}", (int((box["left"]+3)*S), int((box["start"]+8)*S)),
+                                    cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.15, dark, 2, cv2.LINE_AA)
+                    continue
                 n = len(q["options"])
                 roll = rng.random()
                 kind = "clean"
+                if q["type"] in series.TYPES:
+                    # Use random partitions of a whole budget, independent quantities for demand.
+                    count = len(q["series"])
+                    last = len(q["scale"]["options"]) - 1
+                    cuts = sorted([0, last] + [rng.randint(0, last) for _ in range(count-1)])
+                    marks = []
+                    for i in range(count):
+                        scale = series.ruler(q, i)
+                        j = rng.randint(0, last) if q["type"] == "demand" else cuts[i+1] - cuts[i]
+                        x, y = scale["bubbles"][j]
+                        for direction in (-1, 1):
+                            cx, cy = round(x*S), round(y*S)
+                            cv2.line(img, (cx-16, cy-direction*16), (cx+16, cy+direction*16), dark, 3, cv2.LINE_AA)
+                        marks.append(scale["options"][j])
+                    truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
+                    continue
                 if q["type"] == "numerical":
                     marks = [rng.randrange(n)]
                     if roll < .03:
@@ -134,8 +164,14 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                             cv2.line(img, (cx - dx, cy - dy), (cx + dx, cy + dy), dark, 3, cv2.LINE_AA)
                     truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
                     continue
-                if q["multi"]:
-                    marks = sorted(rng.sample(range(n), rng.randint(1, min(3, n))))
+                if q["type"] == "matrix":
+                    marks = [i*n + rng.randrange(n) for i in range(len(grids.rows(q)))]
+                elif q["type"] == "rank":
+                    k = q["columns"]
+                    marks = sorted(i*k + j for j, i in enumerate(rng.sample(range(n), k)))
+                elif q["multi"]:
+                    count = q["min_selections"] if q["type"] == "top_k" else rng.randint(1, min(3, n))
+                    marks = sorted(rng.sample(range(n), count))
                     if roll < 0.04:
                         kind = "unclear"
                 else:
@@ -148,6 +184,10 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                         kind = "erased"                      # changed their mind; residue left behind
                     elif roll < 0.15:
                         kind = "faint"
+                if q["type"] in fields.OTHER and n-1 in marks:
+                    box = q["boxes"][0]
+                    cv2.putText(img, "Other answer", (int((box["left"]+3)*S), int((box["start"]+8)*S)),
+                                cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.15, dark, 2, cv2.LINE_AA)
                 for j in marks:
                     x, y = q["bubbles"][j]
                     pencil(img, x, y, 185 if kind == "faint" else dark + rng.uniform(-10, 10))

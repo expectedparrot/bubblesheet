@@ -11,9 +11,11 @@ later session (or another agent) can pick up from whatever is on disk.
   results/            raw.json, responses.csv, results.json, review.csv, missing.csv, problems.csv, ...
   corrections.json    instructor-confirmed answers for reviewed items
 """
+import csv
 import json
 from pathlib import Path
 
+from . import fields
 from .envelope import BubbleError, EXIT_NOT_FOUND
 
 
@@ -86,7 +88,7 @@ class Project:
             "student_pages": layout.get("student_pages") if layout else None,
             "writing_lines": {q["name"]: q["lines"] for q in (layout or {}).get("questions", [])
                               if q["type"] == "free_text"},
-            "has_objective_questions": any(q["type"] != "free_text" for q in (layout or {}).get("questions", [])),
+            "has_objective_questions": any(q["type"] not in fields.WRITTEN for q in (layout or {}).get("questions", [])),
             "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
             "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),
             "humanize_uuid": meta.get("humanize", {}).get("uuid"),
@@ -94,11 +96,16 @@ class Project:
             "read": raw is not None,
         }
         if raw:
-            if s["writing_lines"] and raw["form_id"] == s["form_id"]:
+            if any(q["type"] in fields.CAPTURE for q in (layout or {}).get("questions", [])) and raw["form_id"] == s["form_id"]:
                 from .writing import counts
                 s["written"] = counts(self.load("results", "written.json", default=[]))
             pending = sum(len(v) for v in raw["issues"].values()) - len(
                 [k for k in self.load(self.corrections_file(layout), default={}) if _still_flagged(raw, k)])
+            # Transcription can add or resolve flags after the optical reading.
+            review = self.path("results", "review.csv")
+            if review.is_file() and review.stat().st_mtime >= self.path("results", "raw.json").stat().st_mtime:
+                with review.open(encoding="utf-8-sig", newline="") as f:
+                    pending = sum(1 for _ in csv.DictReader(f))
             s.update(students_read=len([p for p in raw["pages_seen"].values() if p]), answers_needing_review=pending)
         s["next_steps"] = self._next(s)
         return s
@@ -126,7 +133,7 @@ class Project:
             else:
                 steps.append("or, with a scanner: bubblesheet read SCAN.pdf")
         elif s.get("answers_needing_review"):
-            steps.append("bubblesheet review  (then: bubblesheet correct --student ID --question N --answer B)")
+            steps.append("bubblesheet review  (confirm marks with correct and text with transcribe --text-file)")
         elif not s.get("written"):
             steps.append("done: results are in results/responses.csv and results/results.json")
         if s.get("written"):

@@ -1,0 +1,363 @@
+{
+ "questions": [
+  {
+   "question_name": "shifts",
+   "question_text": "Which curve shifts in the market for coffee?",
+   "question_items": [
+    "A frost destroys coffee plants",
+    "More people start drinking coffee",
+    "Roasting costs fall"
+   ],
+   "question_options": [
+    "Supply",
+    "Demand"
+   ],
+   "option_labels": {},
+   "question_type": "matrix",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "values",
+   "question_text": "A concert ticket costs $10. Rank buyers by surplus, highest first.",
+   "question_options": [
+    "Ava values it at $20",
+    "Bo values it at $15",
+    "Cy values it at $30"
+   ],
+   "num_selections": 3,
+   "use_code": true,
+   "question_type": "rank",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "shortage",
+   "question_text": "Can a binding price ceiling cause a shortage?",
+   "question_options": [
+    "No",
+    "Yes"
+   ],
+   "question_type": "yes_no",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "view",
+   "question_text": "I prefer a fixed price to an auction.",
+   "question_options": [
+    "Strongly disagree",
+    "Disagree",
+    "Neutral",
+    "Agree",
+    "Strongly agree"
+   ],
+   "question_type": "likert_five",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "confidence",
+   "question_text": "How confident are you in your answers so far?",
+   "question_options": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "option_labels": {
+    "1": "Unsure",
+    "5": "Very confident"
+   },
+   "question_type": "linear_scale",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "fixed",
+   "question_text": "Which expenses are fixed for a cafe this month?",
+   "min_selections": 2,
+   "max_selections": 2,
+   "question_options": [
+    "Monthly rent",
+    "Milk per latte",
+    "Annual license fee",
+    "Cups per sale"
+   ],
+   "use_code": true,
+   "question_type": "top_k",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "substitutes",
+   "question_text": "Name two substitutes for coffee.",
+   "max_list_items": 2,
+   "min_list_items": 2,
+   "question_type": "list",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_type": "dict",
+   "question_name": "trade",
+   "question_text": "A buyer values a cup at $8. It costs $2 to make and sells for $5. Give each surplus in dollars.",
+   "answer_keys": [
+    "Buyer",
+    "Seller"
+   ],
+   "value_types": [
+    "int",
+    "int"
+   ],
+   "value_descriptions": [],
+   "include_comment": true,
+   "permissive": false,
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "drink",
+   "question_text": "What would you usually order?",
+   "question_options": [
+    "Coffee",
+    "Tea",
+    "Water"
+   ],
+   "other_option_text": "Other",
+   "question_type": "multiple_choice_with_other",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "factors",
+   "question_text": "Which factors affect your choice of cafe?",
+   "min_selections": 1,
+   "max_selections": 3,
+   "question_options": [
+    "Price",
+    "Location",
+    "Opening hours"
+   ],
+   "other_option_text": "Other",
+   "question_type": "checkbox_with_other",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "spend",
+   "question_text": "Split a $100 cafe budget equally between rent and labor.",
+   "question_options": [
+    "Rent",
+    "Labor"
+   ],
+   "budget_sum": 100,
+   "question_type": "budget",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "forecast",
+   "question_text": "A cafe sells out on three out of four days. Use these frequencies to predict tomorrow.",
+   "tolerance": 1e-06,
+   "question_options": [
+    "Sells out",
+    "Stock remains"
+   ],
+   "question_type": "distribution",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "cups",
+   "question_text": "Your first three cups are worth $4, $3, and $2. How many would you buy at each price?",
+   "prices": [
+    1.5,
+    2.5,
+    3.5
+   ],
+   "question_type": "demand",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "graph",
+   "question_text": "Draw supply and demand for coffee. Show what happens when roasting costs rise.",
+   "question_type": "diagram",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  }
+ ],
+ "memory_plan": {
+  "survey_question_names": [
+   "shifts",
+   "values",
+   "shortage",
+   "view",
+   "confidence",
+   "fixed",
+   "substitutes",
+   "trade",
+   "drink",
+   "factors",
+   "spend",
+   "forecast",
+   "cups",
+   "graph"
+  ],
+  "survey_question_texts": [
+   "Which curve shifts in the market for coffee?",
+   "A concert ticket costs $10. Rank buyers by surplus, highest first.",
+   "Can a binding price ceiling cause a shortage?",
+   "I prefer a fixed price to an auction.",
+   "How confident are you in your answers so far?",
+   "Which expenses are fixed for a cafe this month?",
+   "Name two substitutes for coffee.",
+   "A buyer values a cup at $8. It costs $2 to make and sells for $5. Give each surplus in dollars.",
+   "What would you usually order?",
+   "Which factors affect your choice of cafe?",
+   "Split a $100 cafe budget equally between rent and labor.",
+   "A cafe sells out on three out of four days. Use these frequencies to predict tomorrow.",
+   "Your first three cups are worth $4, $3, and $2. How many would you buy at each price?",
+   "Draw supply and demand for coffee. Show what happens when roasting costs rise."
+  ],
+  "data": {}
+ },
+ "rule_collection": {
+  "question_name_to_index": {
+   "shifts": 0,
+   "values": 1,
+   "shortage": 2,
+   "view": 3,
+   "confidence": 4,
+   "fixed": 5,
+   "substitutes": 6,
+   "trade": 7,
+   "drink": 8,
+   "factors": 9,
+   "spend": 10,
+   "forecast": 11,
+   "cups": 12,
+   "graph": 13
+  },
+  "rules": [
+   {
+    "current_q": 0,
+    "expression": "True",
+    "next_q": 1,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 1,
+    "expression": "True",
+    "next_q": 2,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 2,
+    "expression": "True",
+    "next_q": 3,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 3,
+    "expression": "True",
+    "next_q": 4,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 4,
+    "expression": "True",
+    "next_q": 5,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 5,
+    "expression": "True",
+    "next_q": 6,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 6,
+    "expression": "True",
+    "next_q": 7,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 7,
+    "expression": "True",
+    "next_q": 8,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 8,
+    "expression": "True",
+    "next_q": 9,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 9,
+    "expression": "True",
+    "next_q": 10,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 10,
+    "expression": "True",
+    "next_q": 11,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 11,
+    "expression": "True",
+    "next_q": 12,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 12,
+    "expression": "True",
+    "next_q": 13,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 13,
+    "expression": "True",
+    "next_q": 14,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   }
+  ],
+  "num_questions": 14
+ },
+ "question_groups": {},
+ "edsl_version": "1.0.9",
+ "edsl_class_name": "Survey"
+}

@@ -5,6 +5,7 @@ import string
 import tempfile
 from pathlib import Path
 
+from . import diagrams, fields, grids, series
 from .envelope import BubbleError
 from .forms import assign, printed_questions, on_page, page_count
 from .rulers import continuous, settings as ruler_settings, ticks
@@ -31,7 +32,9 @@ BLOCK_GAP = 3.0    # extra space between blocks of 5
 NUM_W = 11.0       # width reserved for the question number
 GUTTER = 7.0       # space between question columns
 ALIGN = 3.0        # small black alignment square printed beside every block of rows
-MULTI_TYPES = {"checkbox", "top_k"}
+MULTI_TYPES = {"checkbox", "top_k", "checkbox_with_other"}
+CHOICES = (MULTI_TYPES - fields.OTHER) | {"multiple_choice", "yes_no", "likert_five", "linear_scale", "dropdown"}
+SUPPORTED = series.TYPES | fields.TYPES | CHOICES | grids.TYPES | {"numerical", "free_text", "diagram"}
 
 FONT, FONT_B = "Helvetica", "Helvetica-Bold"
 for reg, bold in [
@@ -55,15 +58,23 @@ def die(msg):
 # ---------------------------------------------------------------- inputs
 def load_questions(data, legacy_rulers=False):
     raw = data["questions"] if isinstance(data, dict) else data
+    unsupported = [f"{q.get('question_name', '?')} ({q['question_type']})" for q in raw
+                   if q.get("question_type", "multiple_choice") not in SUPPORTED]
+    if unsupported:
+        die("Unsupported questions: " + ", ".join(unsupported))
     writing = data.get("bubblesheet_lines", {}) if isinstance(data, dict) else {}
-    if not isinstance(writing, dict) or set(writing) - {q["question_name"] for q in raw if q.get("question_type") == "free_text"}:
-        die("line counts must map free_text question names to positive integers")
+    if not isinstance(writing, dict) or set(writing) - {q["question_name"] for q in raw if q.get("question_type") in {"free_text", "list"}}:
+        die("line counts must map free_text or list question names to positive integers")
     overrides = data.get("bubblesheet_rulers", {}) if isinstance(data, dict) else {}
     if not isinstance(overrides, dict):
         die("ruler settings must map question names to settings")
-    unknown = set(overrides) - {q["question_name"] for q in raw if q.get("question_type") == "numerical"}
+    unknown = set(overrides) - {q["question_name"] for q in raw if q.get("question_type") in series.TYPES | {"numerical"}}
     if unknown:
         die("ruler settings refer to unknown or non-numerical questions: " + ", ".join(sorted(unknown)))
+    templates = data.get("bubblesheet_diagrams", {}) if isinstance(data, dict) else {}
+    names = {q["question_name"] for q in raw if q.get("question_type") == "diagram"}
+    if not isinstance(templates, dict) or set(templates) - names:
+        die("diagram settings must map diagram question names to settings")
     questions, skipped = [], []
     for q in raw:
         if q.get("question_type") == "free_text":
@@ -85,10 +96,42 @@ def load_questions(data, legacy_rulers=False):
                                   text=q.get("question_text", ""), type="numerical", multi=False,
                                   options=values, labels=labels, ruler_step=step, **settings))
             continue
-        opts = q.get("question_options")
-        if not isinstance(opts, list) or len(opts) < 2:
-            skipped.append(q.get("question_name", "?"))
+        kind = q.get("question_type", "multiple_choice")
+        if kind == "diagram":
+            name = q["question_name"]
+            questions.append(dict(number=len(questions)+1, name=name, type=kind, multi=False,
+                                  options=[], labels=[], **diagrams.setup(q, templates.get(name, {}))))
             continue
+        if kind in series.TYPES:
+            name = q["question_name"]
+            try:
+                spec = series.setup(q, overrides.get(name, {}))
+            except ValueError as exc:
+                die(f"{name}: {exc}")
+            questions.append(dict(number=len(questions)+1, name=name, text=q.get("question_text", ""),
+                                  type=kind, multi=False, options=[], labels=[], **spec))
+            continue
+        if kind in fields.STRUCTURED:
+            name = q["question_name"]
+            try:
+                spec = fields.setup(q, writing.get(name, q.get("lines")))
+            except (TypeError, ValueError) as exc:
+                die(f"{name}: {exc}")
+            questions.append(dict(number=len(questions)+1, name=name, text=q.get("question_text", ""),
+                                  type=kind, multi=False, options=[], labels=[], **spec))
+            continue
+        defaults = {"yes_no": ["No", "Yes"], "likert_five": [
+            "Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"]}
+        opts = q.get("question_options", defaults.get(kind))
+        if kind in fields.OTHER and isinstance(opts, list):
+            other = q.get("other_option_text", "Other")
+            if not isinstance(other, str) or not other.strip():
+                die(f"{q['question_name']} needs a nonempty other_option_text")
+            opts = [o for o in opts if o != other] + [other]
+        if not isinstance(opts, list) or len(opts) < 2:
+            die(f"{q['question_name']} ({kind}) needs at least two options")
+        if len(set(map(str, opts))) != len(opts):
+            die(f"{q['question_name']} needs distinct options")
         if len(opts) > 26:
             die(f"question {q.get('question_name')} has more than 26 options")
         questions.append({
@@ -102,6 +145,26 @@ def load_questions(data, legacy_rulers=False):
             "min_selections": q.get("min_selections"),
             "max_selections": q.get("max_selections"),
         })
+        item = questions[-1]
+        if kind in fields.OTHER:
+            item["fields"] = [other]
+        if kind == "checkbox_with_other":
+            lo, hi = item["min_selections"], item["max_selections"]
+            lo, hi = 0 if lo is None else lo, len(opts) if hi is None else hi
+            if type(lo) is not int or type(hi) is not int or not 0 <= lo <= hi <= len(opts):
+                die(f"{item['name']} needs valid selection limits")
+        if kind in {"linear_scale", "matrix"} and q.get("option_labels"):
+            item["option_labels"] = {str(k): str(v) for k, v in q["option_labels"].items()}
+        if kind in grids.TYPES:
+            try:
+                grids.setup(item, q)
+            except ValueError as exc:
+                die(f"{item['name']}: {exc}")
+        if kind == "top_k":
+            k = q.get("min_selections", q.get("k", q.get("max_selections")))
+            if type(k) is not int or not 1 <= k <= len(opts) or q.get("max_selections", k) != k:
+                die(f"{item['name']} needs equal minimum and maximum selections between 1 and {len(opts)}")
+            item.update(min_selections=k, max_selections=k)
     if not questions:
         die("no supported questions found in the survey")
     names = [q["name"] for q in questions]
@@ -190,6 +253,28 @@ def build_layout(questions, page_w, page_h):
     return dict(page_geometry(page_w, page_h), align_marks=align, pitch_mm=PITCH, n_pages=questions[-1]["page"])
 
 
+def choice_text(q):
+    labels = q.get("option_labels", {})
+    return [f"{v} - {labels[str(v)]}" if str(v) in labels else str(v) for v in q["options"]]
+
+
+def hint(q):
+    if q["type"] in series.TYPES:
+        return " " + series.hint(q)
+    if q["type"] in grids.TYPES:
+        return " " + grids.hint(q)
+    if q["type"] == "list":
+        return f" Write one item per box. Minimum: {q['minimum']}." if q["minimum"] else " Write one item per box."
+    if q["type"] in fields.OTHER:
+        limits = ""
+        if q["multi"]:
+            limits = f" Choose {q.get('min_selections') or 0} to {q.get('max_selections') or len(q['options'])}."
+        return limits + " If you choose the last option, fill in the box."
+    if q["type"] == "top_k":
+        return f" (choose exactly {q['min_selections']})"
+    return " (choose all that apply)" if q["multi"] else ""
+
+
 def inline_block(q, width):
     """Measure once. Keep wrapped lines for identical reprints with upload codes."""
     def wrap(text, space):
@@ -198,17 +283,50 @@ def inline_block(q, width):
             die(f"{q['name']} has text too wide for inline bubbles. Shorten it or use --no-questions.")
         return lines
 
-    prompt = wrap(q["text"] + (" (choose all that apply)" if q["multi"] else ""), width)
+    prompt = wrap(q["text"] + hint(q), width)
+    if q["type"] == "diagram":
+        return dict(prompt=prompt, height=11 + 5*len(prompt) + q["height_mm"])
     if q["type"] == "free_text":
         return dict(prompt=prompt)
     if q["type"] == "numerical":
         return dict(prompt=prompt, height=34 + 5 * len(prompt))
+    if q["type"] in {"linear_scale", "likert_five"}:
+        pitch = width / len(q["options"])
+        labels = [simpleSplit(v, FONT, 9, (pitch-1)*mm) for v in choice_text(q)]
+        if pitch >= PITCH and all(lines and all(pdfmetrics.stringWidth(s, FONT, 9) <= (pitch-1)*mm
+                                               for s in lines) for lines in labels):
+            return dict(prompt=prompt, scale_labels=labels, pitch=pitch,
+                        height=16 + 5*len(prompt) + 4*max(map(len, labels)))
+    if q["type"] in series.TYPES:
+        if any(len(wrap(k, width)) > 1 for k in q["series"]):
+            die(f"{q['name']} needs shorter ruler labels")
+        pitch = 18 if len(q["series"]) > 8 else 22
+        return dict(prompt=prompt, row_pitch=pitch, height=10 + 5*len(prompt) + pitch*len(q["series"]))
+    if q["type"] in grids.TYPES:
+        n = q["columns"]
+        pitch = min(26, (width - 48) / n)
+        row_lines = [wrap(v, width - pitch * n - 3) for v in grids.rows(q)]
+        headers = choice_text(q) if q["type"] == "matrix" else list(map(str, range(1, n + 1)))
+        header_lines = [wrap(v, pitch - 1) for v in headers]
+        header_h = 5 * max(map(len, header_lines))
+        row_h = max(9, 5 * max(map(len, row_lines)) + 3)
+        return dict(prompt=prompt, row_lines=row_lines, headers=header_lines, pitch=pitch,
+                    header_h=header_h, row_h=row_h,
+                    height=12 + 5 * len(prompt) + header_h + row_h * len(row_lines))
+    if q["type"] in fields.STRUCTURED:
+        space = 12 if q["type"] == "list" else min(width*.40, 68)
+        labels = [wrap(v, space - 2) for v in fields.labels(q)]
+        heights = [max(14, 5 * len(lines) + 3) for lines in labels]
+        return dict(prompt=prompt, field_labels=labels, field_heights=heights, space=space,
+                    height=10 + 5 * len(prompt) + sum(heights))
     # Two columns only for single-line choices, so shuffling never changes block height.
     cols = 2 if all("\n" not in str(o) and pdfmetrics.stringWidth(str(o), FONT, 11) <= (width / 2 - 12) * mm
-                    for o in q["options"]) else 1
-    choices = [wrap(o, width / cols - 12) for o in q["options"]]
+                    for o in choice_text(q)) else 1
+    choices = [wrap(o, width / cols - 12) for o in choice_text(q)]
     rows = (len(choices) + cols - 1) // cols
     height = 10 + 5 * len(prompt) + 9 * rows + sum(5 * (len(lines) - 1) for lines in choices)
+    if q["type"] in fields.OTHER:
+        height += 16
     return dict(prompt=prompt, choices=choices, cols=cols, height=height)
 
 
@@ -241,7 +359,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
     pool = {q["name"]: q for q in questions}
     # A long essay may occupy a different slot on each form. Plan each separately
     # instead of reserving multiple pages at every possible essay position.
-    if forms and not individual and any(q["type"] == "free_text" for q in questions):
+    if forms and not individual and any(q["type"] not in CHOICES | {"numerical"} for q in questions):
         pages, blocks = {}, {}
         largest = None
         for sid, form in forms.items():
@@ -277,7 +395,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
             continue
         height = max(blocks[name]["height"] for name in names)
         if height > bottom - GRID_TOP:
-            die(f"question {number} cannot fit on one page with inline bubbles. Shorten it or use --no-questions.")
+            die(f"question {number} ({names[0]}) cannot fit on one page. Shorten it or split the question.")
         if top + height > bottom:
             page, top = page + 1, GRID_TOP
         slot = dict(number=number, page=page, top=top, bottom=top + height)
@@ -287,6 +405,34 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
             if not forms:
                 e.update(slot)
             y = top + 10 + 5 * len(block["prompt"])
+            if "scale_labels" in block:
+                e["bubbles"] = [[30+(i+.5)*block["pitch"], y] for i in range(len(block["scale_labels"]))]
+                continue
+            if pool[name]["type"] == "diagram":
+                e["boxes"] = [dict(left=17, right=page_w-17, start=y-4, bottom=y-4+pool[name]["height_mm"])]
+                e["bubbles"] = []
+                continue
+            if pool[name]["type"] in series.TYPES:
+                n = len(pool[name]["scale"]["options"])
+                e["bubbles"] = [[30 + 160 * j / (n-1), y + 8 + i * block["row_pitch"]]
+                                for i in range(len(pool[name]["series"])) for j in range(n)]
+                continue
+            if pool[name]["type"] in fields.TYPES:
+                box_y = y - 4 if pool[name]["type"] in fields.STRUCTURED else top + block["height"] - 17
+                e["boxes"] = []
+                for h in block.get("field_heights", [14]):
+                    e["boxes"].append(dict(left=30 + block.get("space", 0), right=30 + width,
+                                           start=box_y, bottom=box_y + h - 3))
+                    box_y += h
+                if pool[name]["type"] in fields.STRUCTURED:
+                    e["bubbles"] = []
+                    continue
+            if pool[name]["type"] in grids.TYPES:
+                n = pool[name]["columns"]
+                e["bubbles"] = [[30 + width - (n - col - .5) * block["pitch"],
+                                 y + block["header_h"] + (row + .5) * block["row_h"]]
+                                for row in range(len(block["row_lines"])) for col in range(n)]
+                continue
             if pool[name]["type"] == "numerical":
                 n = len(pool[name]["labels"])
                 e["bubbles"] = [[30 + 160 * j / (n - 1), y + 9] for j in range(n)]
@@ -398,13 +544,13 @@ def draw_questions(p, layout):
         return lines
 
     for q in questions:
-        prompt = q["text"] + (" (choose all that apply)" if q["multi"] else "")
+        prompt = q["text"] + hint(q)
         lines = wrap(prompt, 11, text_width)
         cols = min(4, len(q["options"]))
         while cols > 1 and any(pdfmetrics.stringWidth(str(o), FONT, 10.5) > (text_width / cols - 9) * mm
-                               for o in q["options"]):
+                               for o in choice_text(q)):
             cols //= 2
-        options = [wrap(o, 10.5, text_width / cols - 9) for o in q["options"]]
+        options = [wrap(o, 10.5, text_width / cols - 9) for o in choice_text(q)]
         rows = [options[i:i+cols] for i in range(0, len(options), cols)]
         block_height = 10 + 5 * (len(lines) + sum(max(map(len, row)) for row in rows))
         blocks.append((q, lines, cols, rows, block_height))
@@ -431,14 +577,14 @@ def draw_questions(p, layout):
         y += block_height + min(8, spare / len(blocks))
 
 
-def draw_ruler(p, q):
+def draw_ruler(p, q, title=None, compact=False):
     points = q["bubbles"]
     left, y = points[0]
     right = points[-1][0]
     instruction = "Center one X anywhere on the line." if continuous(q) else "Center one X on a tick."
     if q.get("ruler_ticks", True):
         instruction += f" The tick spacing is {q['ruler_step']}."
-    p.text(left, y - 9, instruction, size=9, gray=.2)
+    p.text(left, y - (6 if compact else 8), title or instruction, size=10 if title else 9, bold=bool(title), gray=.2)
     p.c.setStrokeGray(.68)
     p.c.setLineWidth(.85)
     p.c.line(p.X(left), p.Y(y), p.X(right), p.Y(y))
@@ -450,7 +596,7 @@ def draw_ruler(p, q):
         major = i % stride == 0
         p.c.line(p.X(x), p.Y(y - (1.8 if major else 1)), p.X(x), p.Y(y + (1.8 if major else 1)))
         if major:
-            p.text(x, y + 8, label, size=10, align="center", max_w=min(25, 160 * stride / intervals - 2))
+            p.text(x, y + 8, label, size=9 if compact else 10, align="center", max_w=min(25, 160 * stride / intervals - 2))
 
 
 def draw_inline(p, q, block, width):
@@ -482,8 +628,44 @@ def draw_inline(p, q, block, width):
             y = p.Y(q["start"] + i * LINE_HEIGHT)
             p.c.line(p.X(left + padding), y, p.X(width - left - padding), y)
         return
+    if "scale_labels" in block:
+        for (x, y), label, lines in zip(q["bubbles"], q["labels"], block["scale_labels"]):
+            p.bubble(x, y, False, label)
+            for i, line in enumerate(lines):
+                p.text(x, y+7+i*4, line, size=9, align="center")
+        return
+    if q["type"] in series.TYPES:
+        for i, title in enumerate(q["series"]):
+            draw_ruler(p, series.ruler(q, i), title, block["row_pitch"] < 22)
+        return
+    if q["type"] == "diagram":
+        diagrams.draw(p, q)
+        return
+    if "boxes" in q:
+        for i, box in enumerate(q["boxes"]):
+            if "field_labels" in block:
+                for j, line in enumerate(block["field_labels"][i]):
+                    p.text(30, box["start"] + 5 + 5*j, line, 10)
+            p.c.rect(p.X(box["left"]), p.Y(box["bottom"]), p.X(box["right"] - box["left"]),
+                     p.X(box["bottom"] - box["start"]), stroke=1, fill=0)
+        if q["type"] in fields.STRUCTURED:
+            return
     if q["type"] == "numerical":
         draw_ruler(p, q)
+        return
+    if q["type"] in grids.TYPES:
+        n = q["columns"]
+        for (x, y), lines in zip(q["bubbles"], block["headers"]):
+            for i, line in enumerate(lines):
+                p.text(x, y - block["row_h"]/2 - 2 - (len(lines)-1-i) * 5, line, 10, bold=True, align="center")
+        order = q.get("option_order") if q["type"] == "rank" else None
+        for row, idx in enumerate(order or range(len(block["row_lines"]))):
+            y = q["bubbles"][row * n][1]
+            lines = block["row_lines"][idx]
+            for i, line in enumerate(lines):
+                p.text(30, y + 1.3 + (i - (len(lines)-1)/2)*5, line, 11)
+            for x, cy in q["bubbles"][row*n:(row+1)*n]:
+                p.bubble(x, cy, False)
         return
     order = q.get("option_order", range(len(q["options"])))
     for (x, y), label, idx in zip(q["bubbles"], q["labels"], order):
@@ -507,10 +689,10 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     p.text(tx, 23.5, f"ID {student['id']}", size=10, max_w=room)
     p.text(tx, 29.5, title, size=10, gray=0.25, max_w=room)
     page_questions = list(on_page(layout["questions"], page_no))
-    has_ruler = any(q["type"] == "numerical" for q in page_questions)
+    has_ruler = any(q["type"] in series.TYPES | {"numerical"} for q in page_questions)
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
-    if any(q["type"] == "free_text" for q in page_questions):
+    if any(q["type"] in fields.CAPTURE for q in page_questions):
         p.text(tx, 37, "Write inside the boxes in dark pencil or black pen.", size=8, max_w=room)
         p.text(tx, 42.5, "Submit every numbered page, including continuations.", size=8, max_w=room)
     elif has_ruler:
@@ -599,8 +781,15 @@ def draw_handout(path, layout, pagesize):
         questions = printed_questions(layout, student["id"]) if student else layout["questions"]
         for q in questions:
             y -= 5
-            hint = "  (choose all that apply)" if q["multi"] else ""
-            line(f"{q['number']}.  {q['text']}{hint}", FONT_B, 10.5)
+            line(f"{q['number']}.  {q['text']}{hint(q)}", FONT_B, 10.5)
+            if q["type"] in series.TYPES:
+                line("Rulers: " + " / ".join(q["series"]), FONT, 10.5, indent=7 * mm)
+                continue
+            if q["type"] in fields.STRUCTURED:
+                line("Fields: " + " / ".join(fields.labels(q)), FONT, 10.5, indent=7 * mm)
+                continue
+            if q["type"] == "matrix":
+                line("Rows: " + " / ".join(q["items"]), FONT, 10.5, indent=7 * mm)
             if q["type"] == "free_text":
                 line(f"Write on the answer sheet ({q['lines']} lines).", FONT, 10.5, indent=7 * mm)
                 continue
@@ -608,7 +797,7 @@ def draw_handout(path, layout, pagesize):
                 where = "anywhere on the line" if continuous(q) else "on a tick"
                 line(f"Mark one X {where} from {q['labels'][0]} to {q['labels'][-1]}.", FONT, 10.5, indent=7 * mm)
                 continue
-            for label, opt in zip(q["labels"], q["options"]):
+            for label, opt in zip(q["labels"], choice_text(q)):
                 line(f"{label})  {opt}", FONT, 10.5, indent=7 * mm)
         c.showPage()
     c.save()
@@ -621,10 +810,11 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
     writing = {q["name"]: q["lines"] for q in questions if q["type"] == "free_text"}
-    if (rulers or writing) and inline_bubbles is False:
-        die("rulers and written answers need inline placement. Omit the grid flag.")
+    needs_inline = any(q["type"] not in CHOICES for q in questions)
+    if needs_inline and inline_bubbles is False:
+        die("this survey needs inline placement. Omit the grid flag.")
     if inline_bubbles is None:
-        inline_bubbles = bool(rulers or writing)
+        inline_bubbles = needs_inline
     pagesize = letter if paper == "letter" else A4
     page_w, page_h = round(pagesize[0] / mm, 2), round(pagesize[1] / mm, 2)
     forms = assign(questions, students, randomization) if randomization else None
@@ -652,7 +842,11 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     version = 5 if rulers and not legacy_rulers else 4 if inline_bubbles else 3 if randomization else 2
-    layout.update(version=6 if writing else version, survey_id=survey_id, title=title, paper=paper,
+    if writing:
+        version = 6
+    if any(q["type"] in grids.TYPES | grids.FIXED | fields.TYPES | series.TYPES | {"diagram"} for q in questions):
+        version = 7
+    layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
     write_sheets(layout, out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")

@@ -1,0 +1,14 @@
+{
+ "graph": {
+  "max_points": 4,
+  "criteria": "One point each for correctly sloped supply and demand, a leftward shift of supply, and a higher equilibrium price with lower quantity."
+ },
+ "substitutes": {
+  "max_points": 2,
+  "criteria": "Award one point per distinct plausible coffee substitute."
+ },
+ "trade": {
+  "max_points": 2,
+  "criteria": "One point each for buyer surplus of 3 and seller surplus of 3."
+ }
+}

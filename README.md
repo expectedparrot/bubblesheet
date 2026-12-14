@@ -55,7 +55,15 @@ Use only fictional data. Don't publish anything or ask for an API key.
 
 With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
 
-Mix fixed choices, numerical rulers and written responses on one exam. Ask your agent to show the PDF and list skipped questions or missing answer keys before printing.
+### Try 14 more EDSL question types
+
+[See the four-page coffee market exam](example/quickstart/types.pdf) · [Question types and answer formats](docs/question-types.md)
+
+Ask your agent to run `bubblesheet demo --all-types --project exams/coffee` in a fresh folder. The example combines ranking, a matrix, yes/no, Likert and numeric scales, Top K, lists, typed fields, two kinds of write-ins, a budget, a probability distribution, demand at several prices, and a supply and demand drawing.
+
+The reader checks marks and totals locally. It saves individual handwriting and drawing crops for review. You can enter text yourself or request transcription. To grade a drawing, include it in a rubric and choose a vision model. That step sends the crop through Expected Parrot. Review its draft score separately.
+
+Ask your agent to show the PDF and check missing keys before printing. Unsupported question types stop the import and identify the affected questions.
 
 ### Short answers and essays
 
