@@ -165,7 +165,9 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
                     truth[s["id"]][q["name"]] = {"marks": marks, "kind": kind}
                     continue
                 if q["type"] == "matrix":
-                    marks = [i*n + rng.randrange(n) for i in range(len(grids.rows(q)))]
+                    count = len(grids.rows(q))
+                    columns = rng.sample(range(n), count) if q.get("matching") else rng.choices(range(n), k=count)
+                    marks = [i*n + col for i, col in enumerate(columns)]
                 elif q["type"] == "rank":
                     k = q["columns"]
                     marks = sorted(i*k + j for j, i in enumerate(rng.sample(range(n), k)))

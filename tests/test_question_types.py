@@ -334,3 +334,21 @@ class TypesTest(unittest.TestCase):
         sim = self.command("simulate", "--skip", "0", "--seed", "42")
         self.assertEqual(sim["silent_errors"], 0)
         self.assertEqual(sim["of_those_read_correctly"], sim["clearly_marked_answers"])
+
+    def test_matching(self):
+        from edsl import QuestionMatrix
+        q = QuestionMatrix(question_name="match", question_text="Match capitals.",
+                           question_items=["Japan", "France"], question_options=["Paris", "Tokyo", "Rome"])
+        key = {"match": {"Japan": "Tokyo", "France": "Paris"}}
+        spec = self.pr.save({"match": {"format": "matching"}}, "paper.json")
+        self.setup_exam(Survey([q]).to_dict(), key, extra=["--paper-options", spec])
+        self.scan(lambda *_: [1, 3])
+        self.assertEqual(self.results()[0]["answer"], key)
+        self.assertEqual(self.results()[0]["score"], 1)
+        self.scan(lambda *_: [1, 4])
+        self.assertEqual(self.results()[0]["score"], 0)
+        self.assertIn("repeated match", self.results()[0]["needs_review"]["match"])
+        fix = ("correct", "--student", "0", "--question", "match", "--answer")
+        self.command(*fix, '{"Japan":"Tokyo","France":"Tokyo"}', code=5)
+        self.command(*fix, json.dumps(key["match"]))
+        self.assertEqual(self.results()[0]["score"], 1)

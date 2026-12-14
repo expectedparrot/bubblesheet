@@ -62,6 +62,9 @@ def load_questions(data, legacy_rulers=False):
                    if q.get("question_type", "multiple_choice") not in SUPPORTED]
     if unsupported:
         die("Unsupported questions: " + ", ".join(unsupported))
+    paper = data.get("bubblesheet_options", {}) if isinstance(data, dict) else {}
+    if not isinstance(paper, dict) or set(paper) - {q.get("question_name") for q in raw}:
+        die("paper options must map existing question names to settings")
     writing = data.get("bubblesheet_lines", {}) if isinstance(data, dict) else {}
     if not isinstance(writing, dict) or set(writing) - {q["question_name"] for q in raw if q.get("question_type") in {"free_text", "list"}}:
         die("line counts must map free_text or list question names to positive integers")
@@ -77,6 +80,16 @@ def load_questions(data, legacy_rulers=False):
         die("diagram settings must map diagram question names to settings")
     questions, skipped = [], []
     for q in raw:
+        name = q["question_name"]
+        settings = paper.get(name, {})
+        if not isinstance(settings, dict):
+            die(f"{name}: paper options must be an object")
+        fmt = settings.get("format")
+        formats = {"matching": "matrix"}
+        if fmt is not None and (not isinstance(fmt, str) or formats.get(fmt) != q.get("question_type", "multiple_choice")):
+            die(f"{name}: incompatible paper format {fmt}")
+        if set(settings) - {"format"}:
+            die(f"{name}: unknown paper options")
         if q.get("question_type") == "free_text":
             name = q["question_name"]
             count = writing.get(name, q.get("lines", 6))
@@ -158,6 +171,10 @@ def load_questions(data, legacy_rulers=False):
         if kind in grids.TYPES:
             try:
                 grids.setup(item, q)
+                if fmt == "matching":
+                    if len(item["items"]) > item["columns"]:
+                        die(f"{name}: matching needs at least one distinct option per row")
+                    item["matching"] = True
             except ValueError as exc:
                 die(f"{item['name']}: {exc}")
         if kind == "top_k":

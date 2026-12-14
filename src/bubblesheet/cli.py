@@ -143,6 +143,10 @@ def cmd_import_survey(a, pr):
         data = _read_json(a.survey, "survey")
     else:
         raise BubbleError("USAGE_ERROR", "give --survey FILE or --coop UUID", exit_code=EXIT_USAGE)
+    if a.paper_options:
+        if isinstance(data, list):
+            data = {"questions": data}
+        data["bubblesheet_options"] = _read_json(a.paper_options, "paper options")
     if a.diagrams:
         if isinstance(data, list):
             data = {"questions": data}
@@ -163,7 +167,8 @@ def cmd_import_survey(a, pr):
     types = {}
     for q in questions:
         types[q["type"]] = types.get(q["type"], 0) + 1
-    return {"questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
+    return {"paper_options": data.get("bubblesheet_options", {}) if isinstance(data, dict) else {},
+            "questions_on_sheet": len(questions), "by_type": types, "skipped": skipped,
             "max_options": max((len(q["options"]) for q in questions if q["type"] != "numerical"), default=0),
             "ruler_steps": {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"},
             "saved": str(pr.path("survey.json")), "next_steps": pr.status()["next_steps"]}, warnings
@@ -539,7 +544,8 @@ def cmd_setup(a, pr):
         steps[name] = data
         warnings.extend(w)
 
-    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title, rulers=a.rulers, lines=a.lines, diagrams=a.diagrams)
+    run("import-survey", cmd_import_survey, survey=a.survey, coop=a.coop, title=a.title, rulers=a.rulers, lines=a.lines,
+        diagrams=a.diagrams, paper_options=a.paper_options)
     run("import-roster", cmd_import_roster, roster=a.roster)
     if a.key:
         run("import-key", cmd_import_key, key=a.key)
@@ -641,6 +647,7 @@ def build_parser():
     demo.set_defaults(fn=cmd_demo)
     add("status", cmd_status)
     sp = add("setup", cmd_setup)
+    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching.")
     sp.add_argument("--diagrams", help="JSON of paper drawing templates keyed by diagram question name.")
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     question_options(sp)
@@ -654,6 +661,7 @@ def build_parser():
     sp.add_argument("--no-upload-survey", action="store_true", help="sheets will be scanned; skip the upload survey")
     sp.add_argument("--deploy", action="store_true", help="also publish the upload survey (network, API key)")
     sp = add("import-survey", cmd_import_survey)
+    sp.add_argument("--paper-options", help="JSON keyed by EDSL name for paper formats such as matching.")
     sp.add_argument("--diagrams", help="JSON of paper drawing templates keyed by diagram question name.")
     sp.add_argument("--lines", help="JSON mapping free_text and list names to line counts.")
     sp.add_argument("--rulers", help="JSON mapping numerical, demand, budget or distribution names to ruler settings.")

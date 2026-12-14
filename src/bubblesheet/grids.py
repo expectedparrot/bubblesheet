@@ -30,6 +30,8 @@ def rows(q):
 
 
 def hint(q):
+    if q.get("matching"):
+        return "Match each row to one column. Use a column at most once."
     if q["type"] == "matrix":
         return "Fill one bubble per row."
     return f"Rank {q['columns']} items. Use each rank once and each item at most once."
@@ -41,6 +43,8 @@ def decide(q, marked, faint):
     if faint:
         problems.append("faint mark")
     if q["type"] == "matrix":
+        if q.get("matching") and len({j % n for j in marked}) < len(marked):
+            problems.append("repeated match")
         for i in range(len(rows(q))):
             count = sum(j // n == i for j in marked)
             if count != 1:
@@ -64,6 +68,11 @@ def decode(q, picked):
         for i, item in enumerate(rows(q)):
             values = [q["options"][j % n] for j in picked if j // n == i]
             result[item] = values[0] if len(values) == 1 else None
+        if q.get("matching"):
+            columns = [j % n for j in picked]
+            for j in picked:
+                if columns.count(j % n) > 1:
+                    result[rows(q)[j // n]] = None
         return result
     if decide(q, picked, [])[1]:
         return None
@@ -76,6 +85,8 @@ def encode(q, value):
     if q["type"] == "matrix":
         if not isinstance(value, dict) or set(value) != set(rows(q)):
             raise ValueError("provide a JSON object with one answer per matrix item")
+        if q.get("matching") and len(set(map(str, value.values()))) != len(value):
+            raise ValueError("matching requires distinct columns")
         return [i * n + opts.index(value[item]) for i, item in enumerate(rows(q))]
     if not isinstance(value, list) or len(value) != n or len(set(map(str, value))) != n:
         raise ValueError(f"provide a JSON list of {n} distinct options in rank order")

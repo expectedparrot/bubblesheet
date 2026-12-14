@@ -260,3 +260,7 @@ Each invocation returns one JSON object on standard output. Inspect `status`, `w
     bubblesheet simulate --project /tmp/exam --phone
     python tests/smoke.py
     python -m unittest discover -s tests -v
+
+## Additional paper formats
+
+See [paper options](paper-options.md) for matching and other printed layouts. Pass `--paper-options FILE` to `setup` or `import-survey`.
