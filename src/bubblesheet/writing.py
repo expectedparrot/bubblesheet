@@ -55,7 +55,7 @@ def counts(rows):
             "assigned": len(rows), "incomplete": sum(bool(r["missing_pages"]) for r in rows),
             "awaiting_transcription": sum(not r["missing_pages"] and r["text"] is None and
                                           r.get("type") != "diagram" and not r.get("unused") for r in rows),
-            "awaiting_rubric": sum(r.get("type", "free_text") in fields.WRITTEN and r["text"] is not None
+            "awaiting_rubric": sum(r.get("type", "free_text") in fields.WRITTEN | {"work"} and r["text"] is not None
                                    and not r.get("issues") and "grade" not in r for r in rows),
             "transcribed": sum(r["text"] is not None for r in rows),
             "needs_text_review": sum(bool(r.get("issues")) or r["text"] is not None and
@@ -99,7 +99,7 @@ def save(out, rows):
 
 def collect(layout, raw, out):
     """Reassemble the parts in printed order. Reuse work only for identical source images."""
-    if not any(q["type"] in fields.CAPTURE for q in layout["questions"]):
+    if not any(fields.captures(q) for q in layout["questions"]):
         return []
     path = out / "written.json"
     old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
@@ -108,20 +108,23 @@ def collect(layout, raw, out):
     for student in layout["students"]:
         sid = student["id"]
         for q in printed_questions(layout, sid):
-            if q["type"] not in fields.CAPTURE:
+            if not fields.captures(q):
                 continue
             name = q["name"]
-            images = raw.get("written", {}).get(sid, {}).get(name, {})
-            if "boxes" in q:
+            source = "work" if "work_lines" in q else "written"
+            images = raw.get(source, {}).get(sid, {}).get(name, {})
+            if "boxes" in q and source == "written":
                 parts = [dict(field=k, page=q["page"], lines=1, image=images.get(str(i)))
                          for i, k in enumerate(q["fields"])]
             else:
                 parts = [{"page": region["page"], "lines": region["count"], "image": images.get(str(region["page"]))}
-                         for region in q["regions"]]
+                         for region in q.get("work_regions", q.get("regions", []))]
             record = dict(form_id=layout["survey_id"], student_id=sid, question=q["number"],
                           question_name=name, prompt="\n".join([*q.get("instructions", {}).values(), q["text"]]),
-                          parts=parts, text=None, type=q["type"],
+                          parts=parts, text=None, type="work" if source == "work" else q["type"],
                           missing_pages=sorted({p["page"] for p in parts if not p["image"]}))
+            if source == "work" and q["options"] and q["type"] != "numerical":
+                record["prompt"] += "\nPrinted choices: " + json.dumps(dict(zip(q["labels"], q["options"])))
             previous = saved.get((sid, name))
             if (previous and previous["form_id"] == record["form_id"]
                     and [{k: p[k] for k in ("page", "lines", "image", "field") if k in p} for p in previous["parts"]] == parts):
@@ -224,7 +227,7 @@ def transcribe(pr, args):
                     parts.append(part["transcript"])
                     continue
                 response = ask(args.model, "Transcribe the handwriting verbatim in the original language. "
-                               "Preserve spelling, punctuation and paragraphs. Use [illegible] where unsure. "
+                               "Preserve mathematical notation, intermediate steps, spelling, punctuation and paragraphs. Use [illegible] where unsure. "
                                "Do not solve or grade. Return only a JSON object with one string field text, "
                                "empty for a blank page.", {"part": len(parts) + 1}, path)
                 if not isinstance(response.get("text"), str):
@@ -247,7 +250,7 @@ def transcribe(pr, args):
 
 def grade(pr, args, rubric):
     out, rows, selected = select(pr, args.student, args.question)
-    names = {q["name"] for q in pr.layout()["questions"] if q["type"] in fields.WRITTEN}
+    names = {q["name"] for q in pr.layout()["questions"] if q["type"] in fields.WRITTEN or "work_lines" in q}
     if not isinstance(rubric, dict) or not rubric or set(rubric) - names:
         invalid("Supply a JSON rubric keyed by written question name.")
     for name, rule in rubric.items():
@@ -267,6 +270,8 @@ def grade(pr, args, rubric):
         task = ("Assess the answer using only the instructor's rubric and prompt. "
                 "Return only JSON with numeric points between 0 and max_points and a feedback string "
                 "justifying the points against the criteria.")
+        if r.get("type") == "work":
+            task += " Award only method and intermediate-step credit. The final answer is scored separately."
         payload = {"rubric": rule, "prompt": r["prompt"]}
         if diagram:
             payload["template"] = r["template"]

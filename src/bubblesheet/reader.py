@@ -521,6 +521,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
     picked = {sid: {} for sid in roster}
     measurements = {sid: {} for sid in roster}
     written = {sid: {} for sid in roster}
+    work = {sid: {} for sid in roster}
     ink = {sid: {} for sid in roster}
     issues = {sid: {} for sid in roster}
     pages_seen = {sid: [] for sid in roster}
@@ -560,7 +561,8 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
         if page_no in pages_seen[sid]:          # a retake: the newer readable copy wins
             problem(f"replaces an earlier copy of {roster[sid]} page {page_no}", kind="note")
             for q in qs:
-                issues[sid].pop(q["name"], None)
+                if not q.get("work"):
+                    issues[sid].pop(q["name"], None)
         else:
             pages_seen[sid].append(page_no)
 
@@ -580,7 +582,8 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
                 if q["type"] == "diagram":
                     continue
             if q["type"] == "free_text":
-                written[sid].setdefault(q["name"], {})[str(page_no)] = writing.crop(page, q, PX, out)
+                store = work if q.get("work") else written
+                store[sid].setdefault(q["name"], {})[str(page_no)] = writing.crop(page, q, PX, out)
                 continue
             if q["type"] == "plot":
                 decisions[q["name"]] = plots.read(info["dark"], q, PX)
@@ -602,7 +605,7 @@ def scan(layout, inputs, out, overlays=False, manifest=None):
             save_overlay(page, layout, qs, decisions, out / "overlays" / f"{safe(sid)}_p{page_no}.jpg")
 
     return {"form_id": layout["survey_id"], "inputs": n_inputs, "picked": picked, "issues": issues,
-            "pages_seen": pages_seen, "problems": problems, "measurements": measurements, "written": written, "ink": ink}
+            "pages_seen": pages_seen, "problems": problems, "measurements": measurements, "written": written, "ink": ink, "work": work}
 
 
 # ---------------------------------------------------------------- report: raw + key + corrections -> files
@@ -703,6 +706,9 @@ def report(layout, raw, out, key=None, corrections=None):
                "answer": {n: answer_for(sid, n) for n in printed[sid]},
                "needs_review": {n: v[0] for n, v in issues[sid].items()},
                "corrected": corrected.get(sid, [])}
+        solutions = {n: texts.get((sid, n)) for n in printed[sid] if "work_lines" in by_name[n]}
+        if solutions:
+            rec["work"] = solutions
         graph_images = {n: raw["written"][sid][n]["0"] for n in printed[sid]
                         if by_name[n]["type"] == "plot" and n in raw["written"][sid]}
         if graph_images:
@@ -817,7 +823,7 @@ def report(layout, raw, out, key=None, corrections=None):
         summary["written"] = writing.counts(written)
         if summary["written"]["diagrams"]:
             warnings.append("Review diagram crops in written.json. A diagram rubric sends the crop to a vision model.")
-        if any(r.get("type") in fields.WRITTEN - {"diagram"} for r in written):
+        if any(r.get("type") in (fields.WRITTEN | {"work"}) - {"diagram"} for r in written):
             warnings.append("Written responses have separate rubric scores. Use transcribe, then grade-written.")
     if pct:
         summary["score_summary"] = {"mean_percent": round(sum(pct) / len(pct), 1), "min_percent": min(pct),

@@ -92,7 +92,7 @@ def load_questions(data, legacy_rulers=False):
         allowed = {"digits", "decimals", "signed"} if fmt == "digits" else set()
         if fmt in ("point", "line"):
             allowed = {"x", "y"}
-        if set(settings) - {"format"} - allowed:
+        if set(settings) - {"format", "work_lines"} - allowed:
             die(f"{name}: unknown paper options")
         if fmt in ("point", "line"):
             if name in templates:
@@ -211,6 +211,13 @@ def load_questions(data, legacy_rulers=False):
     names = [q["name"] for q in questions]
     if len(set(names)) != len(names):
         die("question_name values must be unique")
+    for item in questions:
+        options = paper.get(item["name"], {})
+        if "work_lines" in options:
+            count = options["work_lines"]
+            if type(count) is not int or count < 1 or item["type"] in fields.CAPTURE:
+                die(f"{item['name']}: work_lines needs a positive integer and an objective question without write-ins")
+            item["work_lines"] = count
     sections.attach(questions, scopes)
     return questions, skipped, raw
 
@@ -415,7 +422,7 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
     pool = {q["name"]: q for q in questions}
     # A long essay may occupy a different slot on each form. Plan each separately
     # instead of reserving multiple pages at every possible essay position.
-    if forms and not individual and any("section" in q or q["type"] not in CHOICES | {"numerical"} for q in questions):
+    if forms and not individual and any("section" in q or "work_lines" in q or q["type"] not in CHOICES | {"numerical"} for q in questions):
         pages, blocks = {}, {}
         largest = None
         for sid, form in forms.items():
@@ -442,6 +449,12 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
                 blocks[name] = inline_block(pool[name], width)
         current = pool[names[0]]
         context = []
+        if "work_lines" in current:
+            # Keep a short solution on the same page when both parts fit together.
+            full_height = blocks[names[0]]["height"] + 16 + LINE_HEIGHT*current["work_lines"]
+            if top + full_height > bottom and full_height <= bottom-GRID_TOP:
+                page, top = page+1, GRID_TOP
+                previous_section = None
         if "section" in current:
             block = blocks[names[0]]
             required = block.get("height", 11 + 5*len(block["prompt"]) + LINE_HEIGHT*current.get("lines", 1))
@@ -527,6 +540,12 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
                 if col == block["cols"] - 1:
                     y += 9 + 5 * (len(block["choices"][idx]) - 1)
         top += height
+        if "work_lines" in current:
+            work = writing_regions(page, top, bottom, ["Show your work"], current["work_lines"])
+            slot["work_regions"] = work
+            if not forms:
+                current["work_regions"] = work
+            page, top = work[-1]["page"], work[-1]["bottom"]
     # Sample both axes of page curvature, even on a sparse last page. The center
     # marks anchor the second answer column when a phone photo shows bowed paper.
     anchors = [(x, GRID_TOP + 12 + i * (bottom - GRID_TOP - 24) / 4)
@@ -699,7 +718,7 @@ def draw_inline(p, q, block, width):
     else:
         p.c.line(p.X(15), p.Y(top), p.X(width - 15), p.Y(top))
     p.text(15, top + 7, f"{q['number']:02}", 13, bold=True, gray=.25)
-    prompt = block["prompt"]
+    prompt = [f"Show your work for question {q['number']}."] if q.get("work") else block["prompt"]
     if q.get("part", 1) > 1:
         prompt = [f"Question {q['number']} continued    /    Part {q['part']} of {len(q['regions'])}"]
     for j, line in enumerate(prompt):
@@ -909,7 +928,8 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     questions, skipped, _ = load_questions(survey, legacy_rulers)
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
     writing = {q["name"]: q["lines"] for q in questions if q["type"] == "free_text"}
-    needs_inline = any(q["type"] not in CHOICES for q in questions)
+    work = {q["name"]: q["work_lines"] for q in questions if "work_lines" in q}
+    needs_inline = bool(work) or any(q["type"] not in CHOICES for q in questions)
     sections_present = any("section" in q for q in questions)
     if sections_present and inline_bubbles is False and include_questions:
         die("Use --inline-bubbles for shared instructions or --no-questions for a separate booklet.")
@@ -960,6 +980,6 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
             "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
             "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,
-            "writing_lines": writing, "student_pages": layout.get("student_pages"),
+            "writing_lines": writing, "work_lines": work, "student_pages": layout.get("student_pages"),
             "pages_per_student": layout["n_pages"], "sheets_to_print": sum(page_count(layout, s["id"]) for s in students),
             "skipped_questions": skipped, "files": files}

@@ -56,3 +56,13 @@ Use a key like the following. A vertical line takes `{"x":3}`. Corrections use t
 ```
 
 A number sets the same absolute tolerance for every value. Each measurement must be within its tolerance. Defaults are 2% of the corresponding axis span for position, 5% of the y-span divided by the x-span for slope, and 3% of the y-span for intercept. Check tolerances on a practice scan, especially for steep lines. Near-vertical lines may need manual review.
+
+## Show your work
+
+Add `work_lines` to an objective item without a write-in. For example, `{"cost":{"format":"digits","digits":4,"work_lines":6}}` adds a six-line box below the digit entry. Longer work continues on numbered pages. Read every page together. The objective key still scores the final answer. A separate rubric under the same original question name can award partial credit for the method.
+
+1. Review the saved work crops and missing pages in `results/written.json`.
+2. Import a local solution with `transcribe --student ID --question cost --text-file steps.txt` or explicitly request vision transcription with `transcribe --model VISION_MODEL`. Verify equations against the crops. `results.json` keeps `work` separate from `answer`.
+3. Use a rubric like `{"cost":{"max_points":2,"criteria":"One point for the formula and one for substituting the values."}}`. Run `grade-written --question cost --rubric rubric.json --model MODEL`. The grader gets the prompt, applicable instructions, transcript and rubric. Keep method credit separate from the objective point until you review the draft in `written-grades.csv`.
+
+Model commands send selected material through Expected Parrot. Get approval first. [Review and correct transcripts](cli.md#written-answers) before grading.

@@ -99,6 +99,10 @@ def on_page(questions, page):
                     yield dict(q, **region, part=i + 1)
         elif q["page"] == page:
             yield q
+        for i, region in enumerate(q.get("work_regions", [])):
+            if region["page"] == page:
+                yield dict(name=q["name"], number=q["number"], type="free_text", work=True,
+                           bubbles=[], regions=q["work_regions"], part=i+1, **region)
 
 
 def page_count(layout, sid):

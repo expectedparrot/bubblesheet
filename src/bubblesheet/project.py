@@ -88,6 +88,8 @@ class Project:
             "student_pages": layout.get("student_pages") if layout else None,
             "writing_lines": {q["name"]: q["lines"] for q in (layout or {}).get("questions", [])
                               if q["type"] == "free_text"},
+            "work_lines": {q["name"]: q["work_lines"] for q in (layout or {}).get("questions", [])
+                           if "work_lines" in q},
             "has_objective_questions": any(q["type"] not in fields.WRITTEN for q in (layout or {}).get("questions", [])),
             "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
             "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),
@@ -96,7 +98,7 @@ class Project:
             "read": raw is not None,
         }
         if raw:
-            if any(q["type"] in fields.CAPTURE for q in (layout or {}).get("questions", [])) and raw["form_id"] == s["form_id"]:
+            if any(fields.captures(q) for q in (layout or {}).get("questions", [])) and raw["form_id"] == s["form_id"]:
                 from .writing import counts
                 s["written"] = counts(self.load("results", "written.json", default=[]))
             pending = sum(len(v) for v in raw["issues"].values()) - len(

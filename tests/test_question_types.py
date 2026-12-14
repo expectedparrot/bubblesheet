@@ -427,3 +427,37 @@ class TypesTest(unittest.TestCase):
         self.assertEqual(self.results()[0]["score"], 1)
         sim = self.command("simulate", "--skip", "0", "--seed", "42")
         self.assertEqual(sim["of_those_read_correctly"], 3, sim)
+
+    def test_show_work_continuations(self):
+        from unittest.mock import patch
+        from edsl import QuestionNumerical, Instruction
+        q = QuestionNumerical(question_name="cost", question_text="Find total cost.")
+        survey = Survey([Instruction("data", "Buy two items at $25 each."), q]).to_dict()
+        spec = self.pr.save({"cost": {"format": "digits", "digits": 2, "work_lines": 31}}, "paper.json")
+        key = {"cost": 50}
+        layout = self.setup_exam(survey, key, extra=["--paper-options", spec])
+        work = printed_questions(layout, "0")[0]["work_regions"]
+        self.assertEqual(sum(r["count"] for r in work), 31)
+        self.assertGreater(len(work), 1)
+        self.scan(lambda *_: [4, 10])
+        self.assertEqual(self.results()[0]["answer"]["cost"], 40)
+        self.assertEqual(self.results()[0]["score"], 0)
+        self.transcript("cost", "2 x 25 = 40")
+        r = self.results()[0]
+        self.assertEqual(r["work"]["cost"], "2 x 25 = 40")
+        rubric = self.pr.save({"cost": {"criteria": "Credit for setup.", "max_points": 2}}, "rubric.json")
+        with patch("bubblesheet.writing.ask", return_value=dict(points=1, feedback="Good setup.")) as ask:
+            self.command("grade-written", "--model", "test", "--rubric", rubric)
+            self.assertIn("Buy two items", ask.call_args.args[2]["prompt"])
+            self.assertIn("method", ask.call_args.args[1])
+        self.assertEqual(self.pr.load("results", "written.json")[0]["grade"]["points"], 1)
+        self.assertEqual(self.results()[0]["score"], 0)
+        self.command("correct", "--student", "0", "--question", "cost", "--answer", "50")
+        self.assertEqual(self.results()[0]["score"], 1)
+        self.assertEqual(self.results()[0]["work"]["cost"], "2 x 25 = 40")
+        with pymupdf.open(self.pr.path("scan.pdf")) as pdf:
+            self.assertIn("Show your work", pdf[0].get_text())
+            pdf.select([0])
+            pdf.save(self.pr.path("partial.pdf"))
+        self.assertEqual(self.command("read", self.pr.path("partial.pdf"))["written"]["incomplete"], 1)
+        self.transcript("cost", "incomplete", code=5)

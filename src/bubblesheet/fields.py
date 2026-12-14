@@ -9,6 +9,10 @@ WRITTEN = STRUCTURED | {"free_text", "diagram"}
 CAPTURE = WRITTEN | OTHER
 
 
+def captures(q):
+    return q["type"] in CAPTURE or "work_lines" in q
+
+
 def setup(src, count):
     if src["question_type"] == "list":
         minimum = src.get("min_list_items") or 0
