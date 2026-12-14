@@ -62,9 +62,11 @@ This café economics exam shows **all 19 supported EDSL question types**. Blue m
 
 ### Pick one or several
 
-Circles mean **choose one**. Even a dropdown becomes a set of printed choices. Squares let students pick several. In question 4 they can choose any number of extras. In question 5 they must pick exactly two fixed costs.
+**Multiple choice and dropdowns both ask students to choose one answer.** On paper, both use the same row or grid of circles. The [full exam](docs/gallery/completed.pdf) includes both EDSL types in questions 1 and 2, so the gallery shows one example.
 
-![Five marked questions. The student picks $120 in multiple choice, Medium from a dropdown, Yes, two optional extras, and exactly two fixed costs.](docs/gallery/choices.png)
+Squares let students pick several answers. In question 4 they can choose any number of extras. In question 5 they must pick exactly two fixed costs.
+
+![Multiple choice and dropdowns share a single-choice format. The student picks $120, answers Yes, selects two optional extras and chooses exactly two fixed costs.](docs/gallery/choices.png)
 
 `QuestionMultipleChoice` · `QuestionDropdown` · `QuestionYesNo` · `QuestionCheckBox` · `QuestionTopK`
 

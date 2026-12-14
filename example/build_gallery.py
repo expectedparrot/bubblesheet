@@ -20,7 +20,7 @@ OUT = HERE.parent / "docs" / "gallery"
 MM = 72 / 25.4
 INK = (0.03, 0.22, 0.57)
 GROUPS = {
-    "choices": {"sales": "Multiple choice", "size": "Dropdown", "shortage": "Yes or no",
+    "choices": {"sales": "Multiple choice\nor dropdown", "size": None, "shortage": "Yes or no",
                 "extras": "Checkboxes", "fixed": "Top K"},
     "grids": {"shifts": "Matrix", "values": "Ranking", "view": "Likert scale", "confidence": "Linear scale"},
     "numbers": {"share": "Numerical", "spend": "Budget", "forecast": "Distribution", "cups": "Demand"},
@@ -106,7 +106,8 @@ def fill(page, q, answers):
 
 
 def render_group(folder, doc, questions, name, labels):
-    # Lay out the relevant PDF excerpts in order, with a type label beside each.
+    # Keep every EDSL type in the exam, but show shared paper formats only once.
+    labels = {n: label for n, label in labels.items() if label}
     rows = [questions[n].get("regions", [questions[n]])[0] for n in labels]
     height = sum(r["bottom"]-r["top"] for r in rows)
     with pymupdf.open() as excerpt:
