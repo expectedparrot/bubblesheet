@@ -7,7 +7,7 @@ Turn an EDSL survey into personalized paper exams. Grade scans locally or collec
 
 ![The practice run starts with three personalized quizzes. BubbleSheet flags a blank on a simulated scan. After you confirm the blank, the gradebook shows scores of 1/5, 2/5 and 4/5.](docs/practice.png)
 
-[Sample with inline bubbles](example/quickstart/inline.pdf) · [Sample with an answer grid](example/quickstart/sample.pdf) · [Guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
+[All 19 question types](#question-gallery) · [Fun ideas for class](#fun-ideas-for-class) · [Sample with inline bubbles](example/quickstart/inline.pdf) · [Sample with an answer grid](example/quickstart/sample.pdf) · [Guided tour](skills/bubblesheet/FIRST_RUN.md) · [Command reference](docs/cli.md)
 
 ## Start with your coding agent
 
@@ -53,43 +53,92 @@ Use only fictional data. Don't publish anything or ask for an API key.
 | A practice run | “Simulate phone photos, show me one flagged answer, and explain what happens if I leave it blank.” |
 | A revised key | “I found an error in the answer key. Update it and regrade the saved readings.” |
 
-With [inline bubbles](example/quickstart/inline.pdf), students fill the letter next to their answer. Scan or photograph **every page**. Each question and its choices stay together, even when versions differ. To try this layout, ask your agent to use `bubblesheet demo --inline-bubbles` in a fresh project.
+## Question gallery
 
-### Try a multi-part problem set
+[Open the completed six-page exam](docs/gallery/completed.pdf) · [Answer formats and scoring](docs/question-types.md) · [Paper settings](docs/paper-options.md)
 
-[Preview the three-page exam](example/quickstart/practice.pdf) · [Set up paper formats](docs/paper-options.md)
+This café economics exam shows **all 19 supported EDSL question types**. Blue marks show a fictional student's responses. BubbleSheet read the completed PDF and scored all nine keyed answers correctly. The other ten questions collect preferences, written answers and a drawing.
 
-Ask your agent to run `bubblesheet demo --problem-set --project exams/budget`. One EDSL `Instruction` gives students a household budget and two prices. They bubble an exact dollar amount, show their calculations, plot a basket, match prices and draw the budget line. The shared information repeats on each page.
+### Pick one or several
 
-BubbleSheet reads the digits, matches, point and straight line locally. You set the graph tolerances. For partial credit, review the saved calculations and optionally grade them with a separate rubric.
+Circles mean **choose one**. Even a dropdown becomes a set of printed choices. Squares let students pick several. In question 4 they can choose any number of extras. In question 5 they must pick exactly two fixed costs.
 
-### Try 14 more EDSL question types
+![Five marked questions. The student picks $120 in multiple choice, Medium from a dropdown, Yes, two optional extras, and exactly two fixed costs.](docs/gallery/choices.png)
 
-[See the four-page coffee market exam](example/quickstart/types.pdf) · [Question types and answer formats](docs/question-types.md)
+`QuestionMultipleChoice` · `QuestionDropdown` · `QuestionYesNo` · `QuestionCheckBox` · `QuestionTopK`
 
-Ask your agent to run `bubblesheet demo --all-types --project exams/coffee` in a fresh folder. The example combines ranking, a matrix, yes/no, Likert and numeric scales, Top K, lists, typed fields, two kinds of write-ins, a budget, a probability distribution, demand at several prices, and a supply and demand drawing.
+### Classify, rank and rate
 
-The reader checks marks and totals locally. It saves individual handwriting and drawing crops for review. You can enter text yourself or request transcription. To grade a drawing, include it in a rubric and choose a vision model. That step sends the crop through Expected Parrot. Review its draft score separately.
+A matrix gives credit row by row. For [matching](docs/paper-options.md#matching), require a different column for each row. A ranking can earn partial credit for each correctly ordered pair. In question 7 the student ranks Cy first, Ava second and Bo third.
 
-Ask your agent to show the PDF and check missing keys before printing. Unsupported question types stop the import and identify the affected questions.
+![The student classifies three market shifts, ranks buyers by surplus, agrees with a statement on a five-point Likert scale and rates confidence four out of five.](docs/gallery/grids.png)
 
-### Short answers and essays
+`QuestionMatrix` · `QuestionRank` · `QuestionLikertFive` · `QuestionLinearScale`
 
-[Blank exam](example/quickstart/written.pdf) · [Completed example](example/quickstart/written-example.pdf) · [Transcripts and draft grades](example/quickstart/written-report.md)
+### Mark a number, split a budget or predict an outcome
 
-Ask your agent to run `bubblesheet demo --written --project exams/writing`. The demo uses one line for a term, six for an explanation, and 38 for an essay that continues onto two more pages.
+The first X lands at **37.5%**. Students can mark anywhere on a continuous ruler. For whole years, you can [snap to ticks](docs/cli.md#numerical-rulers). For exact amounts, use [one column of bubbles per digit](docs/paper-options.md#exact-numerical-entry).
 
-1. **Collect the handwriting.** Choose the number of lines for each EDSL `QuestionFreeText`. Scan every page in any order. BubbleSheet saves the answer areas locally and tracks missing pages.
-2. **Save the text.** Ask your agent to transcribe the crops with a vision model, or supply your own text. Compare each transcript with the images and correct any mistakes.
-3. **Grade when ready.** Provide a [rubric](example/quickstart/written-rubric.json) with criteria and points for each question. The model suggests scores and gives feedback. You review them separately from the answer-key scores.
+![A continuous ruler marked at 37.5 percent, a $100 budget split equally, a forecast of 75 and 25 percent, and purchases of three, two and one cups as prices rise.](docs/gallery/numbers.png)
 
-Scanning stays local. Model transcription sends cropped images through Expected Parrot. Model grading sends the question, text and rubric. Student work can contain identifying details. Approve each use before sending it. See the [written answer commands](docs/cli.md#written-answers).
+`QuestionNumerical` · `QuestionBudget` · `QuestionDistribution` · `QuestionDemand`
 
-### Mark a number with an X
+Linked rulers get one X per row, including zeros. BubbleSheet checks that a budget adds up to the stated amount and probabilities add up to 100%. Question 13 gives you one quantity at each price, enough to draw a demand curve.
 
-[See the numerical quiz PDF](example/quickstart/numerical.pdf) or ask your agent to run `bubblesheet demo --numerical --project exams/numbers`. By default students can mark an X **anywhere on the line**. On a 0–100 scale, an X three eighths of the way across gives about 37.5. You can hide intermediate ticks, round the result, or snap to the nearest tick for whole years. BubbleSheet saves the original measurement and flags unclear marks for review.
+### Collect a list, named values or a write-in
 
-Use EDSL's `QuestionNumerical` with lower and upper bounds. You can mix rulers and bubbles on the same page. Allow for printing and scanning error when setting [rounding and grading tolerance](docs/cli.md#numerical-rulers).
+A list keeps the order of the answers. A dictionary gives each value a name and a type. In question 15, the buyer and seller each get a separate integer field. For either kind of **Other** answer, students mark the option and write in the box.
+
+![Two coffee substitutes in a list, $3 each for buyer and seller, Hot chocolate as a single write-in, and Price plus Quiet seating as a multiple-selection response.](docs/gallery/fields.png)
+
+`QuestionList` · `QuestionDict` · `QuestionMultipleChoiceWithOther` · `QuestionCheckBoxWithOther`
+
+### Draw a graph and explain it
+
+Give students a blank frame, a grid, axes or an image to annotate. Follow the drawing with a one-line response, a short explanation or a multi-page essay. BubbleSheet saves the drawing and writing separately so you can review both.
+
+![A supply and demand graph shows the supply curve shifting up. The student explains in two lines why higher roasting costs raise the equilibrium price.](docs/gallery/drawing.png)
+
+`QuestionDiagram` · `QuestionFreeText`
+
+For a [single point or straight line](docs/paper-options.md#plot-a-point-or-draw-a-line), BubbleSheet can measure the mark and grade it locally within your tolerance. For a freehand sketch like question 18, review the image yourself or request a draft vision-model grade with a rubric.
+
+## Fun ideas for class
+
+These are activities you can ask your coding agent to set up. BubbleSheet collects the responses. Your agent can use the exported data to make the charts and comparisons.
+
+| Activity | Try asking your coding agent |
+|---|---|
+| **Make a live demand curve** | “Ask how many cups each student would buy at five prices. After we scan, add up the quantities at each price and plot the class demand curve. Let everyone predict its shape first.” |
+| **Run a framing experiment** | “Randomly split my roster in two. Give one group a choice framed as a 90% chance of success and the other a 10% chance of failure. Make two ungraded quizzes in separate folders, then compare the share choosing each option.” |
+| **Find confident mistakes** | “After each problem, ask students for the probability that they got it right. Group answers by confidence. When students said 80%, how often were they right?” |
+| **Vote, discuss, vote again** | “Collect a first vote on a tricky question. Show the class the distribution without revealing the key. After a minute of discussion, collect a second vote and show which answers people switched between.” |
+| **Test for a first-choice effect** | “Give everyone the same questions and shuffle the choices. Use the saved option order to check whether an answer was picked more often when it appeared first.” |
+| **Challenge the models** | “Pilot the quiz with two models. After class, find one question the students handled better and one the models handled better. Show me the common wrong answers and the number of responses behind each comparison.” |
+
+For class discussion, show aggregate results and keep names and individual answers private. When students get different questions, [compare only the students assigned each item](docs/preflight.md#after-scanning).
+
+## More ways to use BubbleSheet
+
+### Try the included examples
+
+Ask your coding agent to run any of these demos in a fresh folder. The examples are included with the CLI. For your own exam, ask the agent to check the PDF and flag missing keys before you print. If a question type is unsupported, the importer stops and names the affected questions.
+
+| Ask for | Command | What to look for |
+|---|---|---|
+| [Inline bubbles](example/quickstart/inline.pdf) | `bubblesheet demo --inline-bubbles --project exams/inline` | Students fill the letter beside each choice. Scan every page. |
+| [Coffee markets](example/quickstart/types.pdf) | `bubblesheet demo --all-types --project exams/coffee` | This four-page example covers 14 of the 19 types in the gallery. |
+| [Numerical rulers](example/quickstart/numerical.pdf) | `bubblesheet demo --numerical --project exams/numbers` | Try whole years and continuous percentages. Check rounding and tolerance on a practice scan. |
+| [Multi-part problems](example/quickstart/practice.pdf) | `bubblesheet demo --problem-set --project exams/budget` | One EDSL `Instruction` keeps the budget and prices with all four parts when shuffling. |
+| [Short answers and essays](example/quickstart/written.pdf) | `bubblesheet demo --written --project exams/writing` | One line for a term, six for an explanation and 38 for an essay across pages. |
+
+### Review the reasoning as well as the answer
+
+[Completed writing sample](example/quickstart/written-example.pdf) · [Transcripts and draft grades](example/quickstart/written-report.md) · [Example rubric](example/quickstart/written-rubric.json)
+
+You can [add space for calculations](docs/paper-options.md#show-your-work) below an objective question. Grade the final answer with the key and award separate credit for the method. For longer answers, choose how many lines to print and scan every page. BubbleSheet tracks missing pages and saves the answer areas locally.
+
+Supply your own transcripts or ask for [model transcription and grading](docs/cli.md#written-answers). Check the text against the scan before grading. Transcription sends selected crops through Expected Parrot. Rubric grading sends the prompt, rubric and transcript or drawing. Student work can contain identifying details. Approve each use before sending it, and review draft grades separately from answer-key scores.
 
 ### Try the exam before you print
 

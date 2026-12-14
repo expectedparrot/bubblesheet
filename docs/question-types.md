@@ -1,5 +1,7 @@
 # Paper question types
 
+See the [illustrated guide to all 19 supported EDSL types](../README.md#question-gallery) or [open a completed example](gallery/completed.pdf). The coffee market demo below focuses on 14 of those types.
+
 [Preview one student's exam](../example/quickstart/types.pdf) · [Survey](../example/quickstart/types-survey.json) · [Answer key](../example/quickstart/types-key.json) · [Rubric](../example/quickstart/types-rubric.json)
 
 Run the coffee market example from the installed CLI in a new folder. It covers all 14 types below and prepares an upload survey locally. The four unkeyed choice questions ask about preferences or confidence.

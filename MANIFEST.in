@@ -12,3 +12,4 @@ include docs/question-types.md example/quickstart/types-*.json example/quickstar
 include tests/test_question_types.py
 include docs/paper-options.md docs/preflight.md
 include example/quickstart/practice-*.json example/quickstart/practice.pdf
+include example/build_gallery.py docs/gallery/*.png docs/gallery/completed.pdf
