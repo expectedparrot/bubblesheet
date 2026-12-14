@@ -307,9 +307,19 @@ class PrintUploadTest(unittest.TestCase):
             rules = [d for page in pdf for d in page.get_drawings()
                      if abs(d["rect"].width - (215.9 - 36) * 72/25.4) < 1]
             self.assertEqual(len(rules), sum(lines.values()))
+            frames = [(page.number + 1, d["rect"]) for page in pdf for d in page.get_drawings()
+                      if d["type"] == "s" and d["items"][0][0] == "re" and d["rect"].width > 500]
+            self.assertEqual(len(frames), 5)  # One line, short answer, three essay parts.
             for q in pr.layout()["questions"]:
                 for region in q["regions"]:
                     pg = region["page"]
+                    frame_pg, box = frames.pop(0)
+                    self.assertEqual(frame_pg, pg)
+                    self.assertAlmostEqual(box.y0 * 25.4/72, region["start"], places=2)
+                    self.assertAlmostEqual(box.height * 25.4/72, region["count"] * 9 + 3, places=2)
+                    # Probe the opposite corners of each writing area after scanning.
+                    for point in (box.tl + (10, 10), box.br - (10, 10)):
+                        pdf[pg-1].draw_circle(point, 3, fill=(0, 0, 0))
                     pdf[pg-1].insert_text((64, (region["start"]+7)*72/25.4), f"Answer {q['name']} page {pg}")
             pdf.select([2, 1, 0])
             pdf.save(pr.path("reverse.pdf"))
@@ -324,7 +334,14 @@ class PrintUploadTest(unittest.TestCase):
         data = self.command("read", str(pr.path("reverse.pdf")), "--overlays")
         self.assertFalse(data["graded"])
         self.assertEqual(data["written"]["awaiting_transcription"], 3)
-        parts = pr.load("results", "written.json")[-1]["parts"]
+        records = pr.load("results", "written.json")
+        for record in records:
+            for part in record["parts"]:
+                image = pymupdf.Pixmap(str(pr.path("results", part["image"])))
+                for x, y in ((0, 0), (image.width - 56, image.height - 56)):
+                    self.assertTrue(any(image.pixel(x+i, y+j)[0] < 60
+                                        for i in range(0, 56, 4) for j in range(0, 56, 4)))
+        parts = records[-1]["parts"]
         self.assertEqual([p["page"] for p in parts], [1, 2, 3])
         def vision(model, task, payload, image):
             self.assertEqual(model, "vision")

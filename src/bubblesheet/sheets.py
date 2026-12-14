@@ -469,10 +469,18 @@ def draw_inline(p, q, block, width):
     for j, line in enumerate(prompt):
         p.text(30, top + 7 + j * 5, line, 11)
     if q["type"] == "free_text":
-        p.c.setStrokeGray(.74)
+        # Keep the frame just inside the existing crop, with room for descenders.
+        left, padding = 16, 2
+        bottom = q["start"] + q["count"] * LINE_HEIGHT + 3
+        p.c.setStrokeGray(.62)
+        p.c.setLineWidth(.65)
+        p.c.rect(p.X(left), p.Y(bottom), p.X(width - 2 * left), p.X(bottom - q["start"]),
+                 stroke=1, fill=0)
+        p.c.setStrokeGray(.76)
+        p.c.setLineWidth(.5)
         for i in range(1, q["count"] + 1):
             y = p.Y(q["start"] + i * LINE_HEIGHT)
-            p.c.line(p.X(18), y, p.X(width - 18), y)
+            p.c.line(p.X(left + padding), y, p.X(width - left - padding), y)
         return
     if q["type"] == "numerical":
         draw_ruler(p, q)
@@ -503,7 +511,7 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
     if any(q["type"] == "free_text" for q in page_questions):
-        p.text(tx, 37, "Write on the lines in dark pencil or black pen.", size=8, max_w=room)
+        p.text(tx, 37, "Write inside the boxes in dark pencil or black pen.", size=8, max_w=room)
         p.text(tx, 42.5, "Submit every numbered page, including continuations.", size=8, max_w=room)
     elif has_ruler:
         p.text(tx, 37, "Use dark pencil or black pen. Mark one X on each ruler.", size=8, max_w=room)
