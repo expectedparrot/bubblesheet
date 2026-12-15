@@ -7,6 +7,11 @@ explicit spending limits, local-only requirements and per-step approval conditio
 an unusually expensive run or a material change in scope. Do not run practice submissions first
 unless requested.
 
+For group work, transcribe and grade each shared response once. To select a team use
+`--student G001` with its actual group ID or use any member's ID. The shared record
+in `results/written.json` lists `member_ids`. Check `results/written-grades.csv` for
+one row per member with the same `group_id`, score and feedback.
+
 ## Develop the scoring rubric
 
 Use the instructor's rubric when supplied. Otherwise develop one from the exam prompt and

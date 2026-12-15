@@ -1,5 +1,4 @@
-"""The upload side: an EDSL survey with one file-upload question per sheet page, run for
-human respondents through Expected Parrot ("humanize"), one personal link per student.
+"""EDSL photo collection with optional follow-up questions and shared or personal links.
 
 Everything that talks to Expected Parrot is in deploy(), export_links() and fetch().
 Those need the `edsl` package and an EXPECTED_PARROT_API_KEY.
@@ -36,36 +35,97 @@ def _remote(fn, what):
 
 
 # ------------------------------------------------------------------ local
-def build_upload_survey(layout):
-    """Returns (survey_dict, agent_list_dict). No network."""
+PAGE_FIELD = re.compile(r"page_\d+")
+
+
+def followups(survey):
+    """Recover the configured question definitions when rebuilding the upload form."""
+    return [q for q in survey.get("questions", [])
+            if q["question_name"] != "answer_pages" and not PAGE_FIELD.fullmatch(q["question_name"])]
+
+
+def parse_followups(source):
+    """Validate EDSL questions independently of the paper renderer."""
+    from edsl.questions.question_base import QuestionBase
+
+    specs = source.get("questions") if isinstance(source, dict) else source
+    if isinstance(source, dict) and "question_type" in source:
+        specs = [source]
+    if not isinstance(specs, list) or not specs:
+        raise BubbleError("VALIDATION_ERROR", "Expected a nonempty list of post-upload questions.",
+                          suggestion="Supply an EDSL Survey .ep file, Survey JSON or a JSON list of questions.",
+                          exit_code=EXIT_VALIDATION)
+    if isinstance(source, dict) and "rule_collection" in source:
+        try:
+            survey = _edsl().Survey.from_dict(source)
+        except Exception as exc:
+            raise BubbleError("VALIDATION_ERROR", "Invalid EDSL post-upload survey.",
+                              exit_code=EXIT_VALIDATION) from exc
+        if (survey.rule_collection.non_default_rules or survey.question_groups or
+                survey.questions_to_randomize or survey.memory_plan.data):
+            raise BubbleError("VALIDATION_ERROR", "Post-upload imports support individual questions in order.",
+                              suggestion="Supply just the questions, without routing, groups, randomization or memory.",
+                              exit_code=EXIT_VALIDATION)
+    questions, names = [], set()
+    for i, spec in enumerate(specs, 1):
+        try:
+            question = QuestionBase.from_dict(spec)
+        except Exception as exc:
+            reason = str(exc).partition("\n")[0] or type(exc).__name__
+            raise BubbleError("VALIDATION_ERROR", f"Invalid post-upload question {i}: {reason}",
+                              suggestion="Check the EDSL question type, name, text and options.",
+                              exit_code=EXIT_VALIDATION) from exc
+        name = question.question_name
+        if name in names or name == "answer_pages" or PAGE_FIELD.fullmatch(name):
+            raise BubbleError("VALIDATION_ERROR", f"Duplicate or reserved post-upload question name: {name}",
+                              suggestion="Use unique names. answer_pages and page_N are reserved for uploads.",
+                              exit_code=EXIT_VALIDATION)
+        names.add(name)
+        questions.append(question)
+    return questions
+
+
+def build_upload_survey(layout, post_upload_questions=()):
+    """Return the survey and optional agent list. Peer feedback uses an open class link."""
     edsl = _edsl()
     n = layout["n_pages"]
     questions = []
+    excluded = "covers, duplex spacers or question-only handouts" if layout.get("cover_instructions") else (
+        "duplex spacers or question-only handouts")
     variable = len(set(layout.get("student_pages", {}).values())) > 1
     if variable:
         questions.append(edsl.QuestionNumerical(
             question_name="answer_pages",
             question_text="How many numbered answer pages are in your exam? Use the 'page X of N' footer. "
-                          "Do not count duplex spacers or question-only handouts.",
+                          f"Do not count {excluded}.",
             min_value=1, max_value=n,
         ))
+    finish = ("then answer the follow-up questions and submit once." if post_upload_questions else
+              "then submit once after all pages are attached.")
+    intro = "One member submits for the whole group. " if layout.get("grouping") else ""
+    if "peer_feedback" in layout:
+        intro = "Everyone uses this link. Upload only your own completed peer feedback pages. "
     for page in range(1, n + 1):
         which = f"page {page} of {n}" if n > 1 else "your answer sheet"
         if variable:
             which = f"page {page} (skip this upload if your exam has fewer pages)"
         questions.append(edsl.QuestionFileUpload(
             question_name=f"page_{page}",
-            question_text=(f"Upload a photo of {which} for \"{layout['title']}\". Lay the sheet flat, "
+            question_text=(f"{intro}Upload a photo of {which} for \"{layout['title']}\". Lay the sheet flat, "
                            "keep all four black corner squares and both codes in the picture, and avoid "
                            "glare and deep shadows. Upload each numbered answer page to its matching field "
-                           "in this same survey, then submit once after all pages are attached. "
-                           "Do not upload duplex spacers or question-only handouts. Photograph both sides "
+                           f"in this same survey, {finish} "
+                           f"Do not upload {excluded}. Photograph both sides "
                            "separately when both have answers. Then hand in the paper sheets as well."),
         ))
+    # Add follow-ups before creating skip rules so shorter packets also reach them.
+    questions.extend(post_upload_questions)
     survey = edsl.Survey(questions)
     if variable:
         for page in range(2, n + 1):
-            survey.add_skip_rule(f"page_{page}", "answer_pages < " + str(page))
+            survey.add_skip_rule(f"page_{page}", "{{ answer_pages.answer }} < " + str(page))
+    if "peer_feedback" in layout:
+        return survey.to_dict(), None
     agents = edsl.AgentList([edsl.Agent(name=s["name"], traits={"student_id": s["id"], "student_name": s["name"],
                                                             "answer_pages": page_count(layout, s["id"])})
                              for s in layout["students"]])
@@ -77,9 +137,9 @@ def deploy(survey_dict, agent_list_dict, name):
     edsl = _edsl()
     from edsl.coop import Coop
     survey = edsl.Survey.from_dict(survey_dict)
-    agents = edsl.AgentList.from_dict(agent_list_dict)
+    agents = edsl.AgentList.from_dict(agent_list_dict) if agent_list_dict is not None else None
     details = _remote(lambda: Coop().create_human_survey(survey=survey, agent_list=agents, human_survey_name=name),
-                      "creating the upload survey on Expected Parrot")
+                      "creating the Humanize survey on Expected Parrot")
     details = dict(details) if isinstance(details, dict) else {"raw": str(details)}
     uuid = details.get("uuid") or details.get("human_survey_uuid")
     if not uuid:
@@ -94,22 +154,18 @@ def export_links(uuid, csv_path):
     from edsl.coop import Coop
     Path(csv_path).parent.mkdir(parents=True, exist_ok=True)
     _remote(lambda: Coop().get_human_survey_respondent_links(uuid, save_path=str(csv_path)),
-            "exporting the personal upload links")
+            "exporting the personal survey links")
     return str(csv_path)
 
 
-def fetch(uuid, uploads_dir):
+def fetch(uuid):
     from edsl.coop import Coop
-    rows = _remote(lambda: Coop().get_human_survey_responses(uuid), "fetching the uploaded photos")
-    return save_uploads(rows or [], uploads_dir)
+    rows = _remote(lambda: Coop().get_human_survey_responses(uuid), "fetching Humanize responses")
+    return rows or []
 
 
-def save_uploads(rows, uploads_dir):
-    """Write every uploaded file in `rows` (EDSL Results, or anything shaped like it) into uploads_dir.
-    Returns (manifest, warnings); manifest maps file name -> who uploaded it and into which slot."""
-    uploads = Path(uploads_dir)
-    uploads.mkdir(parents=True, exist_ok=True)
-    manifest, warnings = {}, []
+def _responses(rows):
+    """Use the same response numbers for photo manifests and follow-up answers."""
     for i, row in enumerate(rows, 1):
         try:
             answers = dict(row["answer"])
@@ -120,7 +176,20 @@ def save_uploads(rows, uploads_dir):
         except Exception:
             agent = row.get("agent", {}) if hasattr(row, "get") else {}
             traits = agent.get("traits", agent) if isinstance(agent, dict) else {}
-        sid = str(traits.get("student_id", "")) or None
+        yield i, str(traits.get("student_id", "")) or None, answers
+
+
+def post_upload_answers(rows, names):
+    return [{"response": i, "student_id": sid, "answer": {name: answers.get(name) for name in names}}
+            for i, sid, answers in _responses(rows)]
+
+
+def save_uploads(rows, uploads_dir):
+    """Save answer page photos and return the file manifest and download warnings."""
+    uploads = Path(uploads_dir)
+    uploads.mkdir(parents=True, exist_ok=True)
+    manifest, warnings = {}, []
+    for i, sid, answers in _responses(rows):
         for qname, value in answers.items():
             if not re.fullmatch(r"page_[1-9]\d*", str(qname)) or value is None:
                 continue

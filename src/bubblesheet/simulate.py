@@ -85,6 +85,8 @@ def run(sheets, layout, out_dir, skip=0, seed=1, phone=False, examples=None):
 
     offset = 0
     for si, s in enumerate(students):
+        if layout.get("cover_instructions"):
+            offset += 2 if layout.get("duplex") else 1
         first = offset
         n_pages = page_count(layout, s["id"])
         offset += n_pages + (n_pages % 2 if layout.get("duplex") else 0)

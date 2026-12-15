@@ -54,11 +54,14 @@ notes, prior answers and reader issues are saved in `grading/correction-history.
 | `export-edsl` | Refresh `results/responses.ep` and `results/assignments.csv` from the last reading | no |
 | `import-survey` | EDSL Survey `.ep`, JSON (`Survey.to_dict()`) or `--coop UUID` | only with `--coop` |
 | `import-roster` | JSON `[{"id","name"}]` or CSV `id,name` | no |
+| `cold-call` | print a dated, shuffled roster with four bubbles per student | no |
+| `groups` | preview a random or named assignment, or inspect the groups saved with the sheets | no |
+| `peer-feedback` | prepare personal paper rating sheets, publish one class photo upload link or read the photos | only with `--deploy` or `--fetch` |
 | `import-key` | `{question_name: option text or letter}`; validated against the survey | no |
 | `build-sheets` | `sheets/sheets.pdf`, `layout.json`, `questions.pdf` | no |
-| `build-upload-survey` | EDSL survey with one `QuestionFileUpload` per page + roster as an `AgentList` | no |
+| `build-upload-survey` | EDSL survey with one `QuestionFileUpload` per answer page, optional follow-up questions and the roster as an `AgentList` | no |
 | `deploy` | create the human survey (`Coop.create_human_survey`), export personal links to `upload/links.csv` | yes |
-| `fetch` | download uploaded photos to `uploads/` with a manifest of who uploaded what | yes |
+| `fetch` | download photos to `uploads/` with a manifest and save any follow-up answers separately | yes |
 | `check-photo FILE` | usable / retake verdict for one photo | no |
 | `read [INPUT...]` | read `uploads/` (or scans), apply corrections and key, write `results/` | no |
 | `review` | list uncertain answers with image paths | no |
@@ -70,6 +73,148 @@ notes, prior answers and reader issues are saved in `grading/correction-history.
 | `simulate [--phone]` | fake scans/photos with known answers, read them, report accuracy | no |
 
 A project is one folder. See [project.py](../src/bubblesheet/project.py) for what lives where.
+
+## Cold calling
+
+Use a CSV or JSON roster directly, or reuse the student roster from an existing project.
+
+    bubblesheet cold-call --roster roster.csv --output class.pdf
+    bubblesheet cold-call --project exams/unit3 --date 2027-02-09 --paper a4
+
+Print `data.pdf` at actual size. The date defaults to today and paper defaults to Letter.
+Each student appears once, even in a group project. Duplicate names include IDs.
+Each run draws a fresh order. For a reprint, use the saved PDF or pass `--seed` with
+the returned `data.seed` and the same date, roster and paper size. Keep the meeting folder
+in `data.project` under `cold_calls/` for scanning. The exam files stay unchanged.
+
+Fill one circle for each student called. A means **Answered**, B **Answered well**,
+C **Pass** and D **Not present**. Leave uncalled rows blank. To save a digital record,
+scan all pages together and use the meeting folder returned by the command.
+
+    bubblesheet read --project MEETING_FOLDER scan.pdf
+    bubblesheet review --project MEETING_FOLDER
+    bubblesheet correct --project MEETING_FOLDER --student instructor --question 5 --answer B
+
+Corrections use the printed row number. Use `-` for an intentional blank.
+`data.cold_call.csv` from `read` points to `results/cold-call.csv`, one row per student
+with the date, calling position, ID, name and status. Uncalled, missing page and
+needs review are distinct. The native EDSL export records one instructor response
+with one question per student. No answer key, grade or Humanize deployment is involved.
+
+## Shared group assignments
+
+Start with a regular roster, one row per student. Use `groups` to preview a plan without
+changing the project. For balanced random teams, choose a maximum size. Nine students
+with a maximum of five form groups of five and four. Keep the seed to reproduce the draw.
+
+    bubblesheet groups --roster roster.csv --group-size 5 --group-seed 23
+    bubblesheet setup --project exams/unit3 --survey survey.ep --roster roster.csv --key key.json --group-size 5 --group-seed 23
+
+To choose teammates by name, save a mapping like this as `teams.json`. Use roster IDs for
+duplicate names. Each student must appear exactly once. You can also supply a list of lists
+and let BubbleSheet label the groups. To edit a draw, start with the preview's `data.assignment`.
+
+```json
+{"Blue": ["Ada Li", "Bo Chen"], "Gold": ["S003", "S004"]}
+```
+
+    bubblesheet groups --roster roster.csv --groups teams.json
+    bubblesheet setup --project exams/unit3 --survey survey.ep --roster roster.csv --groups teams.json
+    bubblesheet groups --project exams/unit3
+
+The same options work on `build-sheets`. Omit them to reuse saved teams. Use `--individual`
+to restore separate packets. Choose teams before deployment. If assignments change, rebuild
+the upload survey and check the new form ID before distributing papers.
+
+Every group gets one packet with all member names, one version, and one private Humanize
+link. One member submits the photos and any follow-up answers for the team. Group IDs
+such as `G001` occupy the `student_id` field in the upload manifest and follow-up file.
+Use the group ID or a member ID with `--student` for review, corrections or written grading.
+Correcting one shared response updates all members.
+
+The gradebook, EDSL Results, assignments and written grade CSV have one row per student
+for each applicable record, with `group_id` identifying shared work. Missing pages affect
+every member. Item statistics count each shared answer once.
+
+## 360 peer feedback
+
+After building a group assignment, prepare separate paper surveys for everyone in the class.
+By default, each student rates each teammate's contribution from 1 to 5. To customize
+the paper survey, repeat `--question` once per rating prompt. A team of five gives each
+reviewer four teammates to rate, or eight rows with the two prompts below. Solo groups are skipped.
+
+    bubblesheet peer-feedback --project exams/unit3 \
+        --question "How reliably did they meet deadlines?" \
+        --question "How well did they support other team members?"
+    bubblesheet peer-feedback --deploy --project exams/unit3
+    bubblesheet peer-feedback --fetch --project exams/unit3
+
+The first command creates a local draft. Review the names and prompts in `data.draft`.
+Omitting the prompts keeps them for deployment and fetching. To revise an unpublished draft,
+supply the new list or use `--default-questions` to restore the contribution question.
+Deployment or scanning locks the questions so the meaning of existing ratings stays fixed. Deployment
+creates one Humanize photo survey for the class. Print `data.printable` at actual size.
+The **Scan to complete** QR opens the same `data.upload_url` on every paper. Repeating
+`--deploy` reuses this link. The group project keeps its own upload survey and grade.
+
+Give each student only the pages labeled with their name. Everyone fills one circle
+per row in private and uploads their own pages in a single submission. Keep all four
+corner squares and both codes visible. The reader identifies the reviewer from the
+page code. The class link does not authenticate the uploader. The instructor sees who
+rated whom, so keep the papers and reports private.
+
+`--fetch` downloads and reads the photos. Check rejected images, retakes, missing pages
+and unclear marks. Use the feedback project path in `data.project` for review and corrections.
+
+    bubblesheet review --project FEEDBACK_FOLDER
+    bubblesheet correct --project FEEDBACK_FOLDER --student S003 --question 2 --answer 4
+
+Use the reviewer's ID and the printed row number. The ratings file in `data.ratings`
+lists each reviewer, teammate, question and rating status. The summary file in
+`data.summary` shows ratings given and received, and the average received per person for each question.
+Missing and unresolved marks stay out of the average. Corrections update both files
+without affecting project grades.
+
+## Questions after the uploads
+
+To ask students for feedback after they attach their photos, pass `--post-upload-questions FILE`
+to `setup` or rebuild the Humanize survey before deployment. For example, save this as `feedback.json`.
+
+```json
+[
+  {"question_type": "yes_no", "question_name": "enough_time", "question_text": "Did you have enough time?"},
+  {"question_type": "free_text", "question_name": "comments", "question_text": "What would you change about the exam?"}
+]
+```
+
+    bubblesheet build-upload-survey --project exams/unit3 --post-upload-questions feedback.json
+    ep surveys show exams/unit3/upload/upload_survey.ep
+
+Use a JSON question, a list of questions, or a plain EDSL Survey (`.ep` or JSON) with the
+questions in display order. Use unique names and leave `answer_pages` and `page_N` for
+the upload fields. Supply individual questions without survey-level routing, memory,
+groups or randomization. The questions appear only in Humanize, after the last applicable
+upload and before the single submission. They have no effect on the paper exam or grades.
+
+Rebuilding keeps the saved questions. Supply a new file to replace them or use
+`--clear-post-upload-questions` to remove them. A local rebuild leaves live links unchanged.
+After deployment, `fetch` saves private responses in `upload/post_upload_answers.json`.
+Each row has a `student_id` when available, the `response` number from the photo manifest,
+and an `answer` object keyed by follow-up question name.
+
+## Instruction-only cover page
+
+Add `--cover-page` to `setup` or `build-sheets` for a cover that reads “Do not turn the page
+until instructed.” Supply your own text directly or use `--cover-file directions.txt`
+for multiple lines of UTF-8 text. The first line is emphasized. The directions must fit on one page.
+
+    bubblesheet build-sheets --project exams/unit3 --cover-page "Keep this booklet closed until 10 am." --duplex
+
+Each student packet and each separate question booklet starts with the cover. Its reverse
+is blank on final duplex copies. Keep the blank backs when printing. Covers have no codes
+or page numbers. Skip them when scanning or uploading. The sheet PDF counts include
+`cover_pages` and count blank backs in `spacer_pages`. Answer page counts stay the same.
+Rebuilds reuse the saved text. Use `--no-cover-page` to remove it.
 
 ## Choose what to print
 
@@ -85,7 +230,7 @@ square beside each choice. [Preview the inline sample](../example/quickstart/inl
     bubblesheet demo --project exams/inline-practice --inline-bubbles
 
 Each question stays with its choices. Longer exams span multiple pages with the
-same page count for every student. Scan or upload every page. For a question
+same page count for every student. Scan or upload every numbered answer page. For a question
 too large for one page, shorten it or switch to a separate booklet. Add
 `--no-handout` on `setup` or `build-sheets` to skip the extra booklet.
 
@@ -126,8 +271,8 @@ not guaranteed. Writing and other special response formats require inline placem
 Keep the instructor answer key private regardless of layout.
 
 Students open their personal link once, attach each numbered answer page in its matching
-`page_1`, `page_2`, … field, then submit once after all pages are attached. Photograph
-both sides separately when both contain answers. Skip spacers and question-only handouts.
+`page_1`, `page_2`, … field, answer any follow-up questions, then submit once. Photograph
+both sides separately when both contain answers. Skip covers, spacers and question-only handouts.
 For versions with different page counts, students first enter the count from their page footer; fields beyond that count are skipped.
 For local collection, pass all answer pages together to `read` (or keep them in `uploads/`);
 each read processes the supplied inputs, so include earlier pages when adding a missing one.

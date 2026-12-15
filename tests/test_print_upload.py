@@ -38,6 +38,119 @@ class PrintUploadTest(unittest.TestCase):
         self.assertNotIn("token=", out.getvalue())
         return json.loads(out.getvalue()).get("data")
 
+    def test_random_group_preview_and_reprints(self):
+        pr = self.project
+        roster = [{"id": f"S{i}", "name": f"Student {i} Johnson"} for i in range(9)]
+        path = pr.save(roster, "class.json")
+        options = ["--group-size", "5", "--group-seed", "17"]
+        preview = self.command("groups", "--roster", path, *options)
+        self.assertFalse(pr.path("sheets").exists())
+        self.assertEqual([len(g["members"]) for g in preview["groups"]], [5, 4])
+        self.assertCountEqual([m for g in preview["groups"] for m in g["members"]], roster)
+        reverse = pr.save(roster[::-1], "reversed.json")
+        self.assertEqual(self.command("groups", "--roster", reverse, *options), preview)
+        steps = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", path, *options,
+                             "--sample", "3", "--seed", "15", "--duplex", "--cover-page")["steps"]
+        built = steps["build-sheets"]
+        self.assertEqual((built["students"], built["packets"], built["pdf_pages"]), (9, 2, 8))
+        self.assertEqual(steps["build-upload-survey"]["respondents"], 2)
+        self.assertEqual(pr.load("roster.json"), roster)
+        self.assertEqual(pr.layout()["students"], preview["groups"])
+        self.assertEqual(self.command("groups"), preview)
+        self.assertEqual(self.command("build-sheets")["form_id"], built["form_id"])
+        self.students = preview["groups"]
+        with patch.object(humanize, "deploy", return_value=("demo", {})), \
+                patch.object(humanize, "export_links", side_effect=self.export_links):
+            final = self.command("deploy")["printable"]
+        for kind, path in final["files"].items():
+            with pymupdf.open(path) as doc:
+                for i, group in enumerate(self.students):
+                    page = doc[4*i + 2]
+                    self.assertIn(group["id"], page.get_text())
+                    for member in roster:
+                        self.assertEqual(member["name"] in page.get_text(), member in group["members"])
+                    if kind == "sheets":
+                        self.assertEqual(len(page.get_links()), 1)
+                        self.assertIn("One person", page.get_text())
+        self.command("build-sheets", "--submit-qr", "--individual", code=5)
+        changed = self.command("build-sheets", "--group-size", "5", "--group-seed", "18")
+        self.assertNotEqual(changed["form_id"], built["form_id"])
+        self.command("build-sheets", "--submit-qr", code=5)
+        self.command("deploy", "--force", code=5)
+        self.assertEqual(self.command("build-sheets", "--individual")["packets"], 9)
+
+    def test_named_groups_grade_each_member_once(self):
+        from edsl import Results
+        pr = self.project
+        roster = self.students + [{"id": "03", "name": "Third"}, {"id": "04", "name": "Fourth"}]
+        path = pr.save(roster, "class.json")
+        groups = pr.save({"Blue": ["First", "03"], "Gold": ["02", "Fourth"]}, "teams.json")
+        setup = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", path, "--groups", groups,
+                             "--key", pr.save({"q0": "A"}, "input-key.json"), "--no-upload-survey")["steps"]
+        with pymupdf.open(setup["build-sheets"]["files"]["sheets"]) as doc:
+            self.assertEqual(len(doc), 2)
+            self.assertIn("Blue", doc[0].get_text())
+            self.assertIn("Third", doc[0].get_text())
+            doc.select([0])
+            doc.save(pr.path("blue.pdf"))
+        receipt = self.command("read", str(pr.path("blue.pdf")))
+        self.assertEqual((receipt["students_on_roster"], receipt["students_read"], receipt["groups_read"]), (4, 2, 1))
+        self.assertEqual({s["student_id"] for s in receipt["students_missing_or_incomplete"]}, {"02", "04"})
+        self.assertEqual(self.command("status")["students_read"], 2)
+        self.assertEqual(self.command("review", "--student", "03")["pending"], 5)
+        self.assertEqual(self.command("review")["pending"], 5)
+        self.command("correct", "--student", "03", "--question", "1", "--answer", "A")
+        self.assertEqual(self.command("review", "--student", "G001")["pending"], 4)
+        self.assertEqual(pr.load("results", "results.json")[0]["score"], 1)
+        with pr.path("results", "responses.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["student_id"], r["group_id"], r["percent"]) for r in rows],
+                         [("01", "G001", "100.0"), ("03", "G001", "100.0")])
+        with pr.path("results", "items.csv").open(encoding="utf-8-sig") as f:
+            self.assertEqual(next(csv.DictReader(f))["responses"], "1")
+        with pr.path("results", "assignments.csv").open(encoding="utf-8-sig") as f:
+            assignments = list(csv.DictReader(f))
+        self.assertEqual(len(assignments), 20)
+        self.assertEqual(sum(r["status"] == "no_submission" for r in assignments), 10)
+        self.command("import-key", "--key", pr.save({"q0": "B"}, "new-key.json"))
+        self.command("grade")
+        results = Results.load(str(pr.path("results", "responses.ep")))
+        self.assertEqual({r.agent.traits["student_id"] for r in results}, {"01", "03"})
+        self.assertTrue(all(r.scenario["group_id"] == "G001" and r.scenario["score"] == 0 for r in results))
+        swapped = pr.save([["01", "02"], ["03", "04"]], "swapped.json")
+        self.command("build-sheets", "--groups", swapped)
+        self.command("grade", code=5)
+        self.assertEqual(self.command("read", str(pr.path("blue.pdf")))["students_read"], 0)
+
+    def test_invalid_groups(self):
+        pr = self.project
+        self.command("groups", "--group-size", "1", code=5)
+        self.command("groups", "--group-seed", "10", code=5)
+        self.command("groups", "--groups", "team.json", "--group-size", "3", code=2)
+        for bad in ([["First"]], [["01", "First", "02"]], [["Unknown", "02"]], [[], ["01", "02"]], "First"):
+            self.command("groups", "--groups", pr.save(bad, "bad.json"), code=5)
+        pr.save([{"id": "01", "name": "Alex"}, {"id": "02", "name": "Alex"}], "roster.json")
+        self.command("groups", "--groups", pr.save([["Alex", "02"]], "bad.json"), code=5)
+        self.command("groups", "--groups", pr.save([["01", "02"]], "valid.json"))
+
+    def test_group_written_grade(self):
+        pr = self.project
+        survey = pr.save([dict(question_name="why", question_type="free_text", question_text="Explain.")], "essay.json")
+        steps = self.command("setup", "--survey", survey, "--roster", str(pr.path("roster.json")),
+                             "--group-size", "2", "--no-upload-survey")["steps"]
+        self.command("read", steps["build-sheets"]["files"]["sheets"])
+        transcript = pr.path("answer.txt")
+        transcript.write_text("Our team's answer.")
+        self.command("transcribe", "--student", "01", "--question", "why", "--text-file", str(transcript))
+        rubric = pr.save({"why": {"criteria": "Explain.", "max_points": 4}}, "rule.json")
+        with patch("bubblesheet.writing.ask", return_value={"points": 3, "feedback": "Good"}) as ask:
+            self.command("grade-written", "--model", "writer", "--rubric", rubric)
+            ask.assert_called_once()
+        with pr.path("results", "written-grades.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertCountEqual([(r["student_id"], r["group_id"], r["points"]) for r in rows],
+                              [("01", "G001", "3"), ("02", "G001", "3")])
+
     def test_question_placement(self):
         pr = self.project
         self.command("setup", "--survey", str(pr.path("survey.json")), "--roster",
@@ -74,6 +187,80 @@ class PrintUploadTest(unittest.TestCase):
         upload = Survey.load(data["steps"]["build-upload-survey"]["files"]["upload_survey_ep"])
         self.assertEqual([q.question_type for q in upload.questions], ["file_upload"])
         self.assertIn("submit once", upload.questions[0].question_text)
+
+    def test_post_upload_questions_and_rebuild(self):
+        from edsl import Survey, QuestionFreeText, QuestionLinearScale
+        pr = self.project
+        extra = Survey([QuestionLinearScale(question_name="confidence", question_text="How confident are you?",
+                                            question_options=[1, 2, 3], option_labels={1: "Low", 3: "High"}),
+                        QuestionFreeText(question_name="comment", question_text="Any comments?")])
+        path = str(pr.path("feedback.ep"))
+        extra.save(path)
+        steps = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", str(pr.path("roster.json")),
+                             "--post-upload-questions", path)["steps"]
+        upload = steps["build-upload-survey"]
+        self.assertEqual(upload["upload_questions"], ["page_1"])
+        self.assertEqual(upload["post_upload_questions"], ["confidence", "comment"])
+        self.assertEqual(len(Survey.load(steps["import-survey"]["saved"]).questions), 5)
+        self.assertEqual(len(pr.layout()["questions"]), 5)
+        saved = Survey.load(upload["files"]["upload_survey_ep"])
+        self.assertEqual(saved.question_names, ["page_1", "confidence", "comment"])
+        self.assertEqual(saved.questions[1:], extra.questions)
+        self.assertIn("follow-up", saved.questions[0].question_text)
+        self.command("build-upload-survey")
+        self.assertEqual(Survey.from_dict(pr.load("upload", "upload_survey.json")), saved)
+
+        spec = dict(question_name="ready", question_type="yes_no", question_text="Ready?")
+        for invalid in ([], [spec, spec], [dict(spec, question_name="answer_pages")],
+                        [dict(spec, question_name="page_99")], [dict(spec, question_type="nonsense")]):
+            self.command("build-upload-survey", "--post-upload-questions", pr.save(invalid, "bad.json"), code=5)
+        self.assertEqual(Survey.load(upload["files"]["upload_survey_ep"]), saved)
+        self.assertEqual(Survey.from_dict(pr.load("upload", "upload_survey.json")), saved)
+        replacement = self.command("build-upload-survey", "--post-upload-questions", pr.save([spec], "new.json"))
+        self.assertEqual(replacement["post_upload_questions"], ["ready"])
+        self.command("build-upload-survey", "--clear-post-upload-questions")
+        self.assertEqual(Survey.load(upload["files"]["upload_survey_ep"]).question_names, ["page_1"])
+        self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", str(pr.path("roster.json")),
+                     "--post-upload-questions", path, "--no-upload-survey", code=2)
+
+    def test_cover_page_packets_and_simulation(self):
+        pr = self.project
+        directions = "Keep this booklet closed.\nYou have 50 minutes. No notes."
+        cover = pr.path("cover.txt")
+        cover.write_text(directions, encoding="utf-8")
+        data = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", str(pr.path("roster.json")),
+                            "--no-upload-survey", "--duplex", "--shuffle-options", "--seed", "5",
+                            "--cover-file", str(cover))["steps"]["build-sheets"]
+        self.assertEqual((data["answer_pages"], data["cover_pages"], data["spacer_pages"]), (2, 2, 4))
+        self.assertEqual((data["pdf_pages"], data["sheets_to_print"]), (8, 4))
+        for kind in ("sheets", "handout"):
+            with pymupdf.open(data["files"][kind]) as doc:
+                self.assertEqual(len(doc), 8)
+                for index, student in enumerate(self.students):
+                    start = index * 4
+                    self.assertEqual(doc[start].get_text().strip(), directions)
+                    self.assertFalse(doc[start].get_links())
+                    self.assertFalse(doc[start].get_drawings())
+                    self.assertFalse(doc[start + 1].get_text())
+                    self.assertIn(student["name"], doc[start + 2].get_text())
+                    self.assertIn("page 1 of 1" if kind == "sheets" else "Page 1", doc[start + 2].get_text())
+        simulation = self.command("simulate", "--skip", "0")
+        self.assertEqual(simulation["inputs"], 3)  # two answer sheets plus the simulated stray blank
+        self.assertEqual(len(simulation["refused_inputs"]), 1)
+        self.assertEqual(simulation["silent_errors"], 0)
+        cover.write_text("Changed after setup")
+        single = self.command("build-sheets", "--simplex", "--no-handout")
+        self.assertEqual(single["pdf_pages"], 4)
+        pdf = Path(single["files"]["sheets"])
+        with pymupdf.open(pdf) as doc:
+            self.assertEqual(doc[2].get_text().strip(), directions)
+        original = pdf.read_bytes()
+        for invalid in (" ", "x" * 400, "line\n" * 100):
+            self.command("build-sheets", "--cover-page", invalid, code=5)
+            self.assertEqual(original, pdf.read_bytes())
+        no_cover = self.command("build-sheets", "--no-cover-page")
+        self.assertEqual(no_cover["pdf_pages"], 2)
+        self.assertEqual(no_cover["form_id"], data["form_id"])
 
     def test_duplex_student_boundaries(self):
         from bubblesheet import sheets
@@ -115,6 +302,71 @@ class PrintUploadTest(unittest.TestCase):
         self.assertTrue(all(r.evaluate({"answer_pages": 1}) for r in skip_rules))
         self.assertTrue(all(not r.evaluate({"answer_pages": 3}) for r in skip_rules))
 
+    def test_short_packet_reaches_followups(self):
+        from edsl import Survey, QuestionFreeText
+        survey, _ = humanize.build_upload_survey({
+            "n_pages": 3, "title": "Exam", "students": self.students,
+            "student_pages": {"01": 1, "02": 3}, "cover_instructions": "Wait."},
+            [QuestionFreeText(question_name="comment", question_text="Any comments?")])
+        restored = Survey.from_dict(survey)
+        self.assertEqual(restored.question_names, ["answer_pages", "page_1", "page_2", "page_3", "comment"])
+        for n in range(1, 4):
+            self.assertEqual(restored.next_question(f"page_{n}", {"answer_pages": n}).question_name, "comment")
+
+    def export_links(self, uuid, path):
+        with path.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=["student_id", "student_name", "url"])
+            writer.writeheader()
+            for s in self.students:
+                writer.writerow({"student_id": s["id"], "student_name": s["name"],
+                                 "url": f"https://www.expectedparrot.com/respond/human-surveys/{uuid}?token={s['id']}"})
+        return str(path)
+
+    def test_cover_and_humanize_only_followups(self):
+        from edsl import Survey
+        pr = self.project
+        extra = pr.save({"questions": [{"question_name": "feedback", "question_type": "checkbox",
+                                       "question_text": "What helped you study?", "question_options": ["Book", "Notes"]}]},
+                        "followup.json")
+        with patch.object(humanize, "deploy", return_value=("demo", {})) as deploy, \
+                patch.object(humanize, "export_links", side_effect=self.export_links):
+            steps = self.command("setup", "--survey", str(pr.path("survey.json")), "--roster", str(pr.path("roster.json")),
+                                 "--key", pr.save({"q1": "A"}, "input-key.json"), "--inline-bubbles", "--cover-page",
+                                 "--post-upload-questions", extra, "--deploy")["steps"]
+        deployed = Survey.from_dict(deploy.call_args.args[0])
+        self.assertEqual(deployed.question_names, ["page_1", "feedback"])
+        self.assertIn("Do not upload covers", deployed.questions[0].question_text)
+        with pymupdf.open(steps["build-sheets"]["files"]["sheets"]) as doc:
+            self.assertIn("DRAFT", doc[0].get_text())
+        final = steps["deploy"]["printable"]
+        for path in final["files"].values():
+            with pymupdf.open(path) as doc:
+                self.assertEqual(doc[0].get_text().strip(), "Do not turn the page until instructed.")
+                self.assertFalse(doc[0].get_links())
+                self.assertTrue(all("What helped you study?" not in page.get_text() for page in doc))
+        with pymupdf.open(final["files"]["sheets"]) as doc:
+            self.assertIn("follow-ups", doc[1].get_text())
+            self.assertIn("Prompt 0", doc[1].get_text())
+            self.assertEqual(len(doc[1].get_links()), 1)
+            photo = pr.path("page.png")
+            doc[1].get_pixmap(dpi=200).save(photo)
+
+        # A later local edit must not change which answers are fetched for this deployment.
+        self.command("build-upload-survey", "--clear-post-upload-questions")
+        from types import SimpleNamespace
+        rows = [{"agent": {"traits": {"student_id": "01"}},
+                 "answer": {"page_1": SimpleNamespace(path=photo, suffix="png"), "feedback": ["Notes", "Book"]}},
+                {"agent": {"student_id": "02"}, "answer": {"page_1": None, "feedback": []}}]
+        with patch.object(humanize, "fetch", return_value=rows):
+            fetched = self.command("fetch")
+        self.assertEqual(fetched["photos_saved"], 1)
+        self.assertEqual(json.loads(Path(fetched["post_upload_answers"]).read_text()), [
+            {"response": 1, "student_id": "01", "answer": {"feedback": ["Notes", "Book"]}},
+            {"response": 2, "student_id": "02", "answer": {"feedback": []}}])
+        self.assertEqual(self.command("read")["students_read"], 1)
+        self.assertNotIn("feedback", pr.load("results", "results.json")[0]["answer"])
+        self.assertEqual(pr.load("key.json"), {"q1": "A"})
+
     def test_deploy_builds_submission_pdf(self):
         pr = self.project
         setup = self.command("setup", "--survey", str(pr.path("survey.json")),
@@ -131,17 +383,8 @@ class PrintUploadTest(unittest.TestCase):
                     self.assertEqual(len(draft_spans), 1)
                     self.assertGreaterEqual(draft_spans[0]["size"], 90)
 
-        def export(uuid, path):
-            with path.open("w", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=["student_id", "student_name", "url"])
-                writer.writeheader()
-                for s in self.students:
-                    writer.writerow({"student_id": s["id"], "student_name": s["name"],
-                                     "url": f"https://www.expectedparrot.com/respond/human-surveys/{uuid}?token={s['id']}"})
-            return str(path)
-
         with patch.object(humanize, "deploy", return_value=("demo", {})), \
-                patch.object(humanize, "export_links", side_effect=export):
+                patch.object(humanize, "export_links", side_effect=self.export_links):
             data = self.command("deploy")
         self.assertTrue(data["printable"]["print_ready"])
         for path in data["printable"]["files"].values():
@@ -251,6 +494,10 @@ class PrintUploadTest(unittest.TestCase):
         self.assertEqual(guide, self.command("guide", "--exam")["instructions"])
         self.assertIn("Default: completed exams are uploaded", guide)
         self.assertIn("Do not propose or run rehearsals", guide)
+        for option in ("--group-size", "--group-seed", "--groups", "--cover-page", "--post-upload-questions",
+                       "peer-feedback --deploy", "peer-feedback --fetch"):
+            self.assertIn(option, guide)
+        self.assertIn("group_id", self.command("guide", "--written")["instructions"])
 
     def test_correction_sources_preserve_review_history(self):
         pr = self.project

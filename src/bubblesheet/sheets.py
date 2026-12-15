@@ -353,6 +353,8 @@ def inline_block(q, width):
         return lines
 
     prompt = wrap(part_text(q) + hint(q), width)
+    if q.get("peer_prompt"):
+        prompt.insert(0, "")  # Reserve the first line for the teammate's name.
     if q["type"] == "digits":
         return dict(prompt=prompt, height=104 + 5*len(prompt))
     if q["type"] in {"diagram", "plot"}:
@@ -554,16 +556,19 @@ def inline_layout(questions, page_w, page_h, forms, individual=False):
             if not forms:
                 current["work_regions"] = work
             page, top = work[-1]["page"], work[-1]["bottom"]
-    # Sample both axes of page curvature, even on a sparse last page. The center
-    # marks anchor the second answer column when a phone photo shows bowed paper.
-    anchors = [(x, GRID_TOP + 12 + i * (bottom - GRID_TOP - 24) / 4)
-               for i in range(5) for x in (11.5, page_w - 11.5)]
-    anchors.extend([(page_w / 2, GRID_TOP), (page_w / 2, bottom + 3)])
-    marks = [dict(page=p, x=x, y=y) for p in range(1, page + 1) for x, y in anchors]
+    marks = alignment_marks(page_w, bottom, page)
     layout = dict(page_geometry(page_w, page_h), inline_blocks=blocks, align_marks=marks, n_pages=page)
     if forms:
         layout.update(forms=forms, slots=slots)
     return layout
+
+
+def alignment_marks(page_w, bottom, pages):
+    # Sample both axes of page curvature, even on a sparse last page.
+    anchors = [(x, GRID_TOP + 12 + i * (bottom - GRID_TOP - 24) / 4)
+               for i in range(5) for x in (11.5, page_w - 11.5)]
+    anchors.extend([(page_w / 2, GRID_TOP), (page_w / 2, bottom + 3)])
+    return [dict(page=p, x=x, y=y) for p in range(1, pages + 1) for x, y in anchors]
 
 
 # ---------------------------------------------------------------- drawing
@@ -728,8 +733,16 @@ def draw_inline(p, q, block, width):
     prompt = [f"Show your work for question {q['number']}."] if q.get("work") else block["prompt"]
     if q.get("part", 1) > 1:
         prompt = [f"Question {q['number']} continued    /    Part {q['part']} of {len(q['regions'])}"]
-    for j, line in enumerate(prompt):
-        p.text(30, top + 7 + j * 5, line, 11)
+    if "peer_id" in q:
+        if pdfmetrics.stringWidth(q["text"], FONT_B, 6) > (width - 46) * mm:
+            die("Shorten the names on the group sheet to fit the peer feedback rows.")
+        p.text(30, top + 7, q["text"], 12, bold=True, max_w=width-46)
+        if q.get("peer_prompt"):
+            for j, line in enumerate(prompt[1:], 1):
+                p.text(30, top + 7 + j * 5, line, 11)
+    else:
+        for j, line in enumerate(prompt):
+            p.text(30, top + 7 + j * 5, line, 11)
     if q["type"] == "free_text":
         # Keep the frame just inside the existing crop, with room for descenders.
         left, padding = 16, 2
@@ -810,11 +823,24 @@ def draw_submission_instructions(p, layout, page_questions, submit_url, x, width
         marking = "Dark pencil or pen. Mark one X on each ruler."
     opening = ('Scan "Scan to complete" for your EP upload form.' if submit_url else
                "DRAFT - NOT READY TO PRINT: submission link pending.")
+    if submit_url and layout.get("grouping"):
+        opening = 'One person scans "Scan to complete" for the group.'
     upload = ("Upload this page in the page_1 field." if count == 1 else
               "Upload page 1 to page_1, page 2 to page_2, etc.")
+    finish = f"Attach all {count} answer " + ("page" if count == 1 else "pages") + ", then submit once."
+    if layout.get("post_upload_questions"):
+        finish = "After uploading, answer the follow-ups and submit once."
     lines = [marking, opening, "One photo per page. Include all four corners and both codes.", upload,
-             f"If asked for the answer-page count, enter {count}.",
-             f"Attach all {count} answer " + ("page" if count == 1 else "pages") + ", then submit once."]
+             f"If asked for the answer-page count, enter {count}.", finish]
+    if "peer_feedback" in layout:
+        marking = ("Rate each teammate. Fill one circle per row." if page_questions[0].get("peer_prompt")
+                   else "Rate each teammate's contribution. Fill one circle per row.")
+        lines = [marking,
+                 "Work privately. Your instructor can identify your ratings.",
+                 'Scan "Scan to complete" for the class upload.' if submit_url else opening,
+                 "Upload your own feedback only. Include all corners and codes.",
+                 upload, "Submit once after attaching your photo." if count == 1 else
+                 f"Attach all {count} feedback pages, then submit once."]
     if layout.get("collection_mode") == "local" and not submit_url:
         lines = [marking, "Return all numbered answer pages to your instructor.",
                  "Keep all four corner squares and the identifier clear.",
@@ -825,33 +851,67 @@ def draw_submission_instructions(p, layout, page_questions, submit_url, x, width
         p.text(x, 28 + i * 3.2, line, size=8, max_w=width)
 
 
+def draw_group(p, group, heading, x, width):
+    """Fit up to three rows of complete names in the existing header."""
+    label = f"{group['name']}  /  {group['id']}  /  {heading}"
+    if pdfmetrics.stringWidth(label, FONT_B, 6) > width * mm:
+        die("Shorten the group label or exam title to fit the header.")
+    p.text(x, 11.5, label, size=11, bold=True, max_w=width)
+    names = [m["name"] for m in group["members"]]
+    for size in (10, 9, 8, 7):
+        lines = []
+        for name in names:
+            joined = f"{lines[-1]}   /   {name}" if lines else ""
+            if lines and pdfmetrics.stringWidth(joined, FONT, size) <= width * mm:
+                lines[-1] = joined
+            else:
+                lines.append(name)
+        if len(lines) <= 3 and all(pdfmetrics.stringWidth(line, FONT, size) <= width * mm for line in lines):
+            for i, line in enumerate(lines):
+                p.text(x, 16 + i * 4, line, size=size)
+            return
+    die(f"Names in {group['name']} do not fit the header. Shorten names or use smaller groups.")
+
+
+def draw_identifiers(p, layout, sid, page_no):
+    for mid, (x, y) in layout["markers"].items():
+        p.cells(marker_matrix(int(mid)), x, y, MARKER)
+    p.cells(qr_matrix(f"BS1|{layout['survey_id']}|{sid}|{page_no}"), *layout["qr_mm"])
+    p.c.setFillGray(0)
+    for m in layout["align_marks"]:
+        if m["page"] == page_no:
+            p.c.rect(p.X(m["x"] - ALIGN / 2), p.Y(m["y"] + ALIGN / 2), ALIGN * mm, ALIGN * mm, stroke=0, fill=1)
+
+
 def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=False, draft=True):
     W, H = layout["page_mm"]
-    title, survey_id = layout["title"], layout["survey_id"]
+    title = layout["title"]
+    survey_id = layout["survey_id"]
     p = Page(c, H)
     if draft:
         draw_draft(c, W, H)
-    for mid, (x, y) in layout["markers"].items():
-        p.cells(marker_matrix(int(mid)), x, y, MARKER)
+    draw_identifiers(p, layout, student["id"], page_no)
     qx, qy, qs = layout["qr_mm"]
-    p.cells(qr_matrix(f"BS1|{survey_id}|{student['id']}|{page_no}"), qx, qy, qs)
     p.text(qx + qs / 2, 39, "Exam / page ID", size=8, gray=0.3, align="center")
     p.text(qx + qs / 2, 43, "Do not scan", size=8, bold=True, align="center")
 
     tx = 65 if submit_url else MARGIN + MARKER + 6
     room = qx - tx - 5
-    p.text(tx, 14, student["name"], size=16, bold=True, max_w=room)
-    p.text(tx, 19, f"ID {student['id']}", size=10, max_w=room)
-    p.text(tx, 24, title, size=10, gray=0.25, max_w=room)
+    if "members" in student:
+        # Reserve submission QR space even in drafts so names fit at deployment.
+        draw_group(p, student, title, tx, qx - 65 - 5 if draft else room)
+    else:
+        reviewer = "peer_feedback" in layout
+        heading = f"Reviewer: {student['name']}" if reviewer else student["name"]
+        identifier = f"ID {student['id']}" + (f"   /   Group {student['group_id']}" if reviewer else "")
+        p.text(tx, 14, heading, size=16, bold=True, max_w=room)
+        p.text(tx, 19, identifier, size=10, max_w=room)
+        p.text(tx, 24, title, size=10, gray=0.25, max_w=room)
     page_questions = list(on_page(layout["questions"], page_no))
     if submit_url:
         draw_submit_qr(p, layout, submit_url)
     draw_submission_instructions(p, layout, page_questions, submit_url, tx, room)
 
-    c.setFillGray(0)
-    for m in layout["align_marks"]:
-        if m["page"] == page_no:
-            c.rect(p.X(m["x"] - ALIGN / 2), p.Y(m["y"] + ALIGN / 2), ALIGN * mm, ALIGN * mm, stroke=0, fill=1)
     for q in page_questions:
         if "inline_blocks" in layout:
             draw_inline(p, q, layout["inline_blocks"][q["name"]], W)
@@ -866,15 +926,53 @@ def draw_sheet(c, layout, student, page_no, submit_url=None, include_questions=F
     draw_brand(c, 28, 18)
     p.text(W - 28, H - 18, f"{title}  ·  form {survey_id}  ·  page {page_no} of {layout['n_pages']}",
            size=7, gray=0.35, align="right", max_w=W - 56 - 43)
+    skip = "Skip covers, spacers and question-only handouts." if layout.get("cover_instructions") else (
+        "Skip spacers and question-only handouts.")
     footer_lines = [
         "Photos: flat, good light, no glare. For double-sided answers, photograph each side separately.",
-        "Skip spacers and question-only handouts. Exam / page ID is for grading. Keep your link private.",
+        skip + " Exam / page ID is for grading. Keep your link private.",
         "Print at 100% actual size. " + ("Duplex: flip on long edge; keep spacer pages." if layout.get("duplex")
                                       else "Print single-sided.") + " Hand in papers as directed.",
     ]
+    if "peer_feedback" in layout:
+        footer_lines[1] = "Everyone uses the same link. The page ID identifies your sheet. Keep your answers private."
     for i, line in enumerate(footer_lines):
         p.text(W / 2, H - 14.5 + i * 3.5, line, size=7.5, align="center", max_w=W - 56)
     c.showPage()
+
+
+def draw_cover(c, layout, draft):
+    """Print only the supplied directions, outside the numbered answer pages."""
+    text = layout.get("cover_instructions")
+    if not text:
+        return
+    width, height = layout["page_mm"]
+    available = (width - 52) * mm
+    lines = []
+    for i, paragraph in enumerate(text.splitlines()):
+        if i == 1:
+            lines.append(("", 13, 5, False))
+        font, size, leading = (FONT_B, 19, 9) if i == 0 else (FONT, 13, 6.5)
+        for line in simpleSplit(paragraph, font, size, available) or [""]:
+            if pdfmetrics.stringWidth(line, font, size) > available:
+                die("A word on the cover is too wide. Shorten it or add spaces.")
+            lines.append((line, size, leading, i == 0))
+    block = sum(line[2] for line in lines)
+    if block > height - 50:
+        die("Cover instructions must fit on one page. Shorten the text.")
+    if draft:
+        draw_draft(c, width, height)
+    page = Page(c, height)
+    y = (height - block) * 0.43
+    for line, size, leading, heading in lines:
+        y += leading
+        page.text(width / 2, y, line, size=size, bold=heading, align="center")
+    c.showPage()
+    if layout.get("duplex"):
+        # Keep the first question off the reverse of the cover.
+        if draft:
+            draw_draft(c, width, height)
+        c.showPage()
 
 
 def draw_spacer(c, height, width, draft=False):
@@ -887,9 +985,10 @@ def draw_spacer(c, height, width, draft=False):
 
 def print_counts(layout, duplex=False):
     counts = [page_count(layout, s["id"]) for s in layout["students"]]
-    spacers = sum(n % 2 for n in counts) if duplex else 0
-    pages = sum(counts) + spacers
-    return {"answer_pages": sum(counts), "spacer_pages": spacers, "pdf_pages": pages,
+    covers = len(counts) if layout.get("cover_instructions") else 0
+    spacers = covers + sum(n % 2 for n in counts) if duplex else 0
+    pages = sum(counts) + covers + spacers
+    return {"answer_pages": sum(counts), "cover_pages": covers, "spacer_pages": spacers, "pdf_pages": pages,
             "sheets_to_print": pages // 2 if duplex else pages, "duplex": duplex}
 
 
@@ -904,6 +1003,7 @@ def write_sheets(layout, path, include_questions=False, links=None, duplex=None)
         for student in layout["students"]:
             form = dict(layout, questions=printed_questions(layout, student["id"]),
                         n_pages=page_count(layout, student["id"]), duplex=duplex)
+            draw_cover(c, form, draft)
             for page_no in range(1, form["n_pages"] + 1):
                 draw_sheet(c, form, student, page_no, links[student["id"]] if links else None,
                            include_questions, draft=draft)
@@ -926,7 +1026,10 @@ def draw_handout(path, layout, pagesize, draft=True):
         y = Hpt - 20 * mm
         if draft:
             draw_draft(c, Wpt / mm, Hpt / mm)
-        if student:
+        if student and "members" in student:
+            draw_group(Page(c, Hpt / mm), student, f"Form {layout['survey_id']}   /   Page {page}", 20, width / mm)
+            y = Hpt - 33 * mm
+        elif student:
             label = f"{student['name']}   /   ID {student['id']}   /   Form {layout['survey_id']}   /   Page {page}"
             Page(c, Hpt / mm).text(20, 13, label, size=9, bold=True, max_w=width / mm)
         draw_brand(c, 20, 10)
@@ -944,7 +1047,8 @@ def draw_handout(path, layout, pagesize, draft=True):
             c.drawString(left + indent, y, part)
             y -= size * gap
 
-    for student in (layout["students"] if "forms" in layout else [None]):
+    for student in (layout["students"] if "forms" in layout or layout.get("grouping") else [None]):
+        draw_cover(c, layout, draft)
         page, y = 0, 0
         start_page()
         line(title, FONT_B, 15, gap=1.6)
@@ -980,9 +1084,13 @@ def draw_handout(path, layout, pagesize, draft=True):
 
 # ---------------------------------------------------------------- build
 def build(survey, students, out, title, paper="letter", handout=True, include_questions=False, randomization=None,
-          inline_bubbles=None, legacy_rulers=False, duplex=False, collection_mode="humanize"):
+          inline_bubbles=None, legacy_rulers=False, duplex=False, collection_mode="humanize",
+          cover_instructions=None, post_upload_questions=False, grouping=None, peer_feedback=None):
     """Write sheets.pdf, layout.json (and questions.pdf) into `out`. Returns a summary dict."""
     questions, skipped, _ = load_questions(survey, legacy_rulers)
+    if peer_feedback and "question" in next(iter(peer_feedback.values()))[0]:
+        for q in questions:
+            q["peer_prompt"] = True
     rulers = {q["name"]: q["ruler_step"] for q in questions if q["type"] == "numerical"}
     writing = {q["name"]: q["lines"] for q in questions if q["type"] == "free_text"}
     work = {q["name"]: q["work_lines"] for q in questions if "work_lines" in q}
@@ -1018,6 +1126,17 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
         fingerprint = json.dumps([[q["name"], q["type"], q["options"]] for q in questions], sort_keys=True)
         survey_id = hashlib.sha1((fingerprint + paper).encode()).hexdigest()[:8]
 
+    if grouping:
+        # A reused packet ID must never silently transfer scores to a different team.
+        fingerprint = json.dumps([survey_id, students], sort_keys=True)
+        survey_id = hashlib.sha256(fingerprint.encode()).hexdigest()[:12]
+        layout["grouping"] = grouping
+    if peer_feedback:
+        # All reviewers use the same scale geometry, with only their teammates' rows.
+        layout["peer_feedback"] = peer_feedback
+        layout["student_pages"] = {sid: questions[len(peers)-1]["page"] for sid, peers in peer_feedback.items()}
+        fingerprint = json.dumps([survey_id, students, peer_feedback], sort_keys=True)
+        survey_id = hashlib.sha256(fingerprint.encode()).hexdigest()[:12]
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     version = 5 if rulers and not legacy_rulers else 4 if inline_bubbles else 3 if randomization else 2
@@ -1030,16 +1149,19 @@ def build(survey, students, out, title, paper="letter", handout=True, include_qu
     layout.update(version=version, survey_id=survey_id, title=title, paper=paper,
                   questions=questions, students=students)
     layout["collection_mode"] = collection_mode
+    if cover_instructions:
+        layout["cover_instructions"] = cover_instructions
     if duplex:
         layout["duplex"] = True
-    write_sheets(layout, out / "sheets.pdf", include_questions)
+    write_sheets(dict(layout, post_upload_questions=post_upload_questions), out / "sheets.pdf", include_questions)
     (out / "layout.json").write_text(json.dumps(layout, indent=1, ensure_ascii=False), encoding="utf-8")
     files = {"sheets": str(out / "sheets.pdf"), "layout": str(out / "layout.json")}
     if handout:
         draw_handout(out / "questions.pdf", layout, pagesize, draft=collection_mode != "local")
         files["handout"] = str(out / "questions.pdf")
     return {"form_id": survey_id, "print_ready": collection_mode == "local",
-            "students": len(students), "questions": len(layout.get("slots", questions)),
+            "students": sum(len(s["members"]) for s in students) if grouping else len(students),
+            "packets": len(students), "grouping": grouping, "questions": len(layout.get("slots", questions)),
             "pool_size": len(questions), "randomization": randomization, "ruler_steps": rulers,
             "ruler_modes": {q["name"]: q.get("ruler_mode", "legacy") for q in questions if q["type"] == "numerical"},
             "questions_on_sheet": include_questions or inline_bubbles, "inline_bubbles": inline_bubbles,

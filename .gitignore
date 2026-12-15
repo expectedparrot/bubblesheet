@@ -9,6 +9,9 @@ __pycache__/
 /bubblesheet-cli.zip
 /exams/
 upload/links.csv
+upload/post_upload_answers.json
+peer_feedback/
+cold_calls/
 sheets/sheets-submit.pdf
 sheets/quiz-submit.pdf
 grading/forms-*.csv

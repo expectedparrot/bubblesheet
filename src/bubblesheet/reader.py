@@ -8,6 +8,7 @@ import numpy as np
 
 from .envelope import BubbleError
 from .forms import original_indexes, printed_questions, on_page, page_count
+from .groups import members
 from . import digits, diagrams, fields, grids, plots, series, writing
 from .rulers import continuous, label, number, read_x, reported, ruler_key
 
@@ -122,8 +123,8 @@ def accept(gray, layout):
         return info, f"sheet belongs to a different form ({form})"
     if not 1 <= info["page_no"] <= page_count(layout, info["student_id"]):
         return info, "page number outside this student's form"
-    if "forms" in layout:
-        if info["student_id"] not in layout["forms"]:
+    if "forms" in layout or "peer_feedback" in layout:
+        if info["student_id"] not in layout.get("forms", layout.get("peer_feedback")):
             return info, "student is not assigned to this form"
         layout = dict(layout, questions=printed_questions(layout, info["student_id"]))
     info["dark"] = darkness_map(info["page"], layout)
@@ -291,7 +292,9 @@ def classify_page(scores, questions):
         elif faint:
             picked, issue = None, "unclear marks"
         else:
-            picked, issue = None, "blank"
+            picked = None
+            if not q.get("allow_blank"):
+                issue = "blank"
         out[q["name"]] = (picked, issue, marked + faint)
     return out
 
@@ -637,6 +640,8 @@ def report(layout, raw, out, key=None, corrections=None):
     questions = layout["questions"]
     by_name = {q["name"]: q for q in questions}
     roster = {s["id"]: s["name"] for s in layout["students"]}
+    owners = {s["id"]: members(s) for s in layout["students"]}
+    grouped = bool(layout.get("grouping"))
     printed = {sid: {q["name"]: q for q in printed_questions(layout, sid)} for sid in roster}
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -739,8 +744,18 @@ def report(layout, raw, out, key=None, corrections=None):
                 grids.display(rec["answer"][q["name"]]) if q["type"] in fields.TYPES else
                 writing.cell(texts.get((sid, q["name"]))) if q["type"] == "free_text" else
                 letters(q, ans[q["name"]]) if q["name"] in ans else "" for q in assigned]
-        rows.append(row)
-        results.append(rec)
+        if "peer_feedback" in layout:
+            row.extend([""] * (len(questions) - len(assigned)))
+        # Review, corrections and item statistics stay at the packet level.
+        for member in owners[sid]:
+            if grouped:
+                rows.append([member["id"], member["name"], *row[2:], sid, name])
+                results.append(dict(rec, student_id=member["id"], name=member["name"], group_id=sid, group_name=name))
+            else:
+                rows.append(row)
+                results.append(rec)
+    if grouped:
+        header += ["group_id", "group_name"]
     write_csv(out / "responses.csv", header, rows)
     (out / "results.json").write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
 
@@ -778,11 +793,14 @@ def report(layout, raw, out, key=None, corrections=None):
         n_pages = page_count(layout, sid)
         gone = sorted(set(range(1, n_pages + 1)) - set(raw["pages_seen"][sid]))
         if gone:
-            missing.append({"student_id": sid, "name": name,
-                            "status": "no usable sheet" if len(gone) == n_pages
-                            else "missing page " + ", ".join(map(str, gone))})
-    write_csv(out / "missing.csv", ["student_id", "name", "status"],
-              [[m["student_id"], m["name"], m["status"]] for m in missing])
+            status = "no usable sheet" if len(gone) == n_pages else "missing page " + ", ".join(map(str, gone))
+            for member in owners[sid]:
+                entry = {"student_id": member["id"], "name": member["name"], "status": status}
+                if grouped:
+                    entry["group_id"] = sid
+                missing.append(entry)
+    columns = ["student_id", "name", "status"] + (["group_id"] if grouped else [])
+    write_csv(out / "missing.csv", columns, [[m[k] for k in columns] for m in missing])
     write_csv(out / "problems.csv", ["input", "kind", "problem", "uploaded_by", "image"],
               [[p["input"], p["kind"], p["problem"], p.get("uploaded_by", ""), p["image"]] for p in raw["problems"]])
 
@@ -808,7 +826,7 @@ def report(layout, raw, out, key=None, corrections=None):
     unusable = [p for p in raw["problems"] if p["kind"] == "unusable"]
     summary = {
         "inputs": raw["inputs"],
-        "students_on_roster": len(roster),
+        "students_on_roster": sum(map(len, owners.values())),
         "students_read": len(rows),
         "answers_needing_review": len(review),
         "answers_corrected": sum(len(v) for v in corrected.values()),
@@ -818,6 +836,8 @@ def report(layout, raw, out, key=None, corrections=None):
         "graded": bool(key_idx),
         "files": files,
     }
+    if grouped:
+        summary.update(groups_on_roster=len(roster), groups_read=sum(bool(p) for p in raw["pages_seen"].values()))
     pct = [r[6] for r in rows if r[5]] if key_idx else []
     if written:
         files["written"] = str(out / "written.json")

@@ -7,7 +7,9 @@ later session (or another agent) can pick up from whatever is on disk.
   roster.json         [{"id", "name"}]
   key.json            optional answer key
   sheets/             sheets.pdf, layout.json, questions.pdf
-  upload/             upload_survey.ep/json (file collection), agent_list.json, links.csv (sensitive)
+  upload/             upload_survey.ep/json, agent_list.json, links.csv, optional post_upload_answers.json
+  peer_feedback/      separate projects for individual feedback sheets, photos and ratings
+  cold_calls/         dated instructor packets and class participation records
   uploads/            photos fetched from the upload survey (or copied in by hand), manifest.json
   results/            raw.json, responses.csv, results.json, review.csv, missing.csv, problems.csv, ...
   corrections.json    reviewed answers (instructor or agent)
@@ -59,7 +61,7 @@ class Project:
     @staticmethod
     def corrections_file(layout):
         # Printed letters have meaning only within a particular permutation.
-        if "forms" in layout or "inline_blocks" in layout:
+        if "forms" in layout or "inline_blocks" in layout or "grouping" in layout:
             return f"corrections-{layout['survey_id']}.json"
         return "corrections.json"
 
@@ -85,20 +87,30 @@ class Project:
             "sheets_out_of_date": stale,
             "form_id": layout["survey_id"] if layout else None,
             "randomization": layout.get("randomization") if layout else None,
+            "grouping": layout.get("grouping") if layout else None,
+            "packets": len(layout["students"]) if layout else None,
             "inline_bubbles": bool(layout and "inline_blocks" in layout),
             "pages_per_student": layout["n_pages"] if layout else None,
+            "cover_page": bool((layout or {}).get("cover_instructions")),
             "student_pages": layout.get("student_pages") if layout else None,
             "writing_lines": {q["name"]: q["lines"] for q in (layout or {}).get("questions", [])
                               if q["type"] == "free_text"},
             "work_lines": {q["name"]: q["work_lines"] for q in (layout or {}).get("questions", [])
                            if "work_lines" in q},
-            "has_objective_questions": any(q["type"] not in fields.WRITTEN for q in (layout or {}).get("questions", [])),
-            "upload_survey_built": self.path("upload", "upload_survey.json").exists(),
+            "has_objective_questions": "peer_feedback" not in (layout or {}) and "cold_call" not in (layout or {}) and any(
+                q["type"] not in fields.WRITTEN for q in (layout or {}).get("questions", [])),
+            "upload_survey_built": self.path("upload", "upload_survey.json").exists() and
+                                   (not layout or meta.get("upload_form_id", layout["survey_id"]) == layout["survey_id"]),
             "upload_survey_deployed": bool(meta.get("humanize", {}).get("uuid")),
             "humanize_uuid": meta.get("humanize", {}).get("uuid"),
             "photos_in_uploads": n_uploads,
             "read": raw is not None,
         }
+        if s["grouping"]:
+            folder = self.path("peer_feedback", s["form_id"])
+            s["peer_feedback"] = {"prepared": (folder / "sheets/layout.json").is_file(),
+                                  "printable": (folder / "sheets/feedback-submit.pdf").is_file(),
+                                  "ratings_fetched": (folder / "results/ratings.csv").is_file()}
         if raw:
             if any(fields.captures(q) for q in (layout or {}).get("questions", [])) and raw["form_id"] == s["form_id"]:
                 from .writing import counts
@@ -111,11 +123,25 @@ class Project:
                 with review.open(encoding="utf-8-sig", newline="") as f:
                     pending = sum(1 for _ in csv.DictReader(f))
             s.update(students_read=len([p for p in raw["pages_seen"].values() if p]), answers_needing_review=pending)
+            if s["grouping"] and raw["form_id"] == s["form_id"]:
+                s["groups_read"] = s["students_read"]
+                s["students_read"] = sum(len(g["members"]) for g in layout["students"] if raw["pages_seen"][g["id"]])
+        if layout and "cold_call" in layout:
+            s["cold_call"] = layout["cold_call"]["date"]
+            if raw and raw["form_id"] == s["form_id"]:
+                pages = raw["pages_seen"][layout["students"][0]["id"]]
+                s["students_read"] = sum(q["page"] in pages for q in layout["questions"])
         s["next_steps"] = self._next(s)
         return s
 
     @staticmethod
     def _next(s):
+        if s.get("cold_call"):
+            if not s["read"] or s["students_read"] != s["students"]:
+                return ["bubblesheet read SCAN.pdf  (include every page of this class meeting)"]
+            if s["answers_needing_review"]:
+                return ["bubblesheet review"]
+            return ["Review the class record in results/cold-call.csv."]
         if not s["survey_imported"]:
             return ["Create survey.ep with EDSL, then bubblesheet import-survey --survey survey.ep"]
         if not s["roster_imported"]:

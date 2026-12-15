@@ -20,6 +20,8 @@ Verify that the included EDSL CLI works by running "ep --help" in that environme
 
 Run "bubblesheet guide" and follow its instructions using the installed CLI.
 Help me build my exam: save survey.ep first, then show me the paper draft for feedback.
+Offer individual or group packets, an instruction cover, and optional follow-up
+questions on the Humanize upload survey.
 For a multi-page exam, ask about inline bubbles versus a separate answer sheet.
 Ask about duplex printing. Use EP Humanize to collect completed exams, and print
 Scan to complete links on the final PDFs. Do not start with a rehearsal or simulation.
@@ -54,7 +56,12 @@ Review the final PDFs before printing; draft approval covers exam content only.
 | A long exam | “Make a separate question booklet and answer sheet for each student. Use A4.” |
 | An existing booklet | “I already have the questions printed. Give me just the answer grids in the same order.” |
 | Different versions | “Give each student 20 of my 40 questions. Shuffle both the questions and the choices.” |
+| [Shared group assignments](docs/cli.md#shared-group-assignments) | “Preview random groups of up to five, then let me swap a few names. Print one packet per team and give everyone on it the same grade.” |
+| [Cold calling](docs/cli.md#cold-calling) | “Shuffle my roster for today. Give me a printable list with bubbles for Answered, Answered well, Pass and Not present.” |
+| [360 peer feedback](docs/cli.md#360-peer-feedback) | “Give everyone their own paper to rate their teammates on meeting deadlines and supporting others. Put the same feedback upload QR on every sheet. Show me the results separately from grades.” |
 | Phone submissions | “Create a live survey where students can upload photos of their exams. Print each student's personal link as a QR code on their paper.” |
+| [Questions after the uploads](docs/cli.md#questions-after-the-uploads) | “After the last photo, ask students in Humanize how much time they spent studying. Keep that answer separate from grades.” |
+| [A cover for a timed start](docs/cli.md#instruction-only-cover-page) | “Put ‘Keep this booklet closed until 10 am’ on an otherwise blank cover. Leave the back blank for duplex printing.” |
 | A revised key | “I found an error in the answer key. Update it and regrade the saved readings.” |
 
 ## Question gallery
@@ -169,7 +176,7 @@ Keep the original PDFs and the entire exam folder together. The saved layout rec
 
 ### Two ways to collect answers
 
-- **Default: students submit through EP Humanize.** Deploy the separate collection survey, then print the returned PDF with each student's personal **Scan to complete** QR. Each student opens their link once, uploads one photo per numbered answer page into its matching field, and submits once after attaching all pages. Photograph both sides separately when both have answers. Skip duplex spacers and question-only handouts. The separate **Exam / page ID** QR identifies the form, student, and page for grading.
+- **Default: students submit through EP Humanize.** Deploy the separate collection survey, then print the returned PDF with each student's personal **Scan to complete** QR. Each student opens their link once, uploads one photo per numbered answer page into its matching field, answers any follow-up questions in Humanize, and submits once. Photograph both sides separately when both have answers. Skip covers, duplex spacers and question-only handouts. The separate **Exam / page ID** QR identifies the form, student, and page for grading.
 - **Local collection, when requested.** Give your agent a PDF or folder of images. Scan at 200–300 dpi or photograph each answer page flat in good light, with all four corner markers and codes visible. Read all pages together; BubbleSheet identifies them in any order.
 
 For a multi-page exam, choose bubbles beside each question or a separate answer grid. A separate grid often needs just one upload; the actual page count depends on the exam. Special response formats, including written answers, currently require inline pages. BubbleSheet warns about non-default question formats.
@@ -190,6 +197,7 @@ decisions. Treat scores as provisional while pages are missing or marks still ne
 | Each assigned question, its printed number, choices and response status | `results/assignments.csv` |
 | [Native EDSL Results](docs/preflight.md#use-the-paper-data-in-edsl) with each student's version and original question names | `results/responses.ep` |
 | Scores and printed answers for each student | `results/responses.csv` |
+| Answers to any follow-up questions on the Humanize upload survey | `upload/post_upload_answers.json` |
 | Handwriting, transcripts, and draft rubric scores | `results/writing/`, `results/written.json`, `results/written-grades.csv` |
 | How often each choice was selected across versions | `results/items.csv` |
 | Missing pages, unreadable scans, and uncertain answers | `results/missing.csv`, `results/problems.csv`, `results/review.csv` |

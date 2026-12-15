@@ -9,6 +9,8 @@ include example/quickstart/written.pdf example/quickstart/written-example.pdf ex
 include example/quickstart/survey.json example/quickstart/roster.json example/quickstart/key.json example/quickstart/sample.pdf example/quickstart/inline.pdf
 include tests/smoke.py
 include tests/test_print_upload.py
+include tests/test_peer_feedback.py
+include tests/test_cold_call.py
 include src/bubblesheet/assets/expected-parrot.jpg
 include docs/question-types.md example/quickstart/types-*.json example/quickstart/types.pdf
 include tests/test_question_types.py

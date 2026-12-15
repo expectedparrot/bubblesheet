@@ -9,6 +9,7 @@ import tempfile
 
 from .envelope import BubbleError, EXIT_NOT_FOUND, EXIT_VALIDATION
 from .forms import printed_questions, page_count
+from .groups import members
 from .project import Project
 
 
@@ -143,7 +144,7 @@ def from_paper(project):
     supports_trace = "randomization" in inspect.signature(Result.__init__).parameters
     attributes = survey.question_to_attributes()
     for record in records:
-        sid = record["student_id"]
+        sid = record.get("group_id", record["student_id"])
         printed = printed_questions(layout, sid)
         assigned = [q["name"] for q in printed]
         if set(assigned) != set(record["answer"]):
@@ -171,7 +172,8 @@ def from_paper(project):
                         option_order={q["name"]: q["option_order"] for q in printed if "option_order" in q},
                         pages_seen=pages, missing_pages=sorted(set(range(1, page_count(layout, sid)+1))-set(pages)),
                         pending_writing=pending[sid], draft_grades=grades[sid])
-        rows.append(Result(agent=Agent(traits={"student_id": sid, "student_name": record["name"]}, instruction=""),
+        traits = {"student_id": record["student_id"], "student_name": record["name"]}
+        rows.append(Result(agent=Agent(traits=traits, instruction=""),
                            scenario=Scenario(**metadata), model=model, iteration=0, survey=survey,
                            question_to_attributes=attrs, answer=answers, **extra))
     return Results(survey=survey, data=rows)
@@ -203,11 +205,13 @@ def assignments(pr, results):
     students = {r.agent.traits["student_id"]: r for r in results}
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
+        grouped = bool(layout.get("grouping"))
         writer.writerow(["student_id", "form_id", "version_id", "question_name", "printed_number", "page",
-                         "printed_options", "status", "review", "corrected", "answer_json", "points"])
-        for student in layout["students"]:
-            sid = student["id"]
-            row = students.get(sid)
+                         "printed_options", "status", "review", "corrected", "answer_json", "points"]
+                        + (["group_id"] if grouped else []))
+        for owner in layout["students"]:
+            sid = owner["id"]
+            row = students.get(members(owner)[0]["id"])
             meta = row.scenario if row is not None else {}
             printed = printed_questions(layout, sid)
             version = version_id(printed)
@@ -216,11 +220,13 @@ def assignments(pr, results):
                 answer = row.answer[name] if row is not None else None
                 if q["type"] == "diagram" and answer is not None:
                     answer = "see responses.ep"
-                writer.writerow([cell(sid), layout["survey_id"], version, name, q["number"], q["page"],
-                                 json.dumps(q["options"] if q["type"] != "numerical" else [], ensure_ascii=False),
-                                 meta.get("answer_status", {}).get(name, "no_submission"),
-                                 meta.get("needs_review", {}).get(name, ""), name in meta.get("corrected", []),
-                                 json.dumps(answer, ensure_ascii=False), meta.get("points", {}).get(name, "")])
+                values = [layout["survey_id"], version, name, q["number"], q["page"],
+                          json.dumps(q["options"] if q["type"] != "numerical" else [], ensure_ascii=False),
+                          meta.get("answer_status", {}).get(name, "no_submission"),
+                          meta.get("needs_review", {}).get(name, ""), name in meta.get("corrected", []),
+                          json.dumps(answer, ensure_ascii=False), meta.get("points", {}).get(name, "")]
+                for member in members(owner):
+                    writer.writerow([cell(member["id"]), *values] + ([sid] if grouped else []))
     return str(path)
 
 

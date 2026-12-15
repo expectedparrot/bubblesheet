@@ -51,6 +51,8 @@ def paper_counts(pr, pool, keys):
     """Compare original items only. Exclude unresolved or unreturned responses."""
     results = native.from_paper(pr)
     layout = pr.layout()
+    if layout.get("grouping"):
+        results = list({r.scenario["group_id"]: r for r in results}.values())
     if [q["name"] for q in pool] != [q["name"] for q in layout["questions"]]:
         invalid("Paper forms differ from the preflight question pool.")
     counts = Counter(item["name"] for student in layout["students"]

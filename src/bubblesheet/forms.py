@@ -70,6 +70,9 @@ def assign(pool, students, config):
 
 def printed_questions(layout, sid):
     """Return the numbered questions seen by this student, with physical bubble positions."""
+    if "peer_feedback" in layout:
+        return [dict(q, text=peer["label"], peer_id=peer["id"])
+                for q, peer in zip(layout["questions"], layout["peer_feedback"][sid])]
     if "forms" not in layout:
         return layout["questions"]
     pool = {q["name"]: q for q in layout["questions"]}

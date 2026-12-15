@@ -90,12 +90,16 @@ def save(out, rows):
         path.replace(out / path.name)
     with (out / "written-grades.csv").open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["student_id", "question_name", "points", "max_points", "feedback", "model"])
+        grouped = any("member_ids" in r for r in rows)
+        writer.writerow(["student_id", "question_name", "points", "max_points", "feedback", "model"]
+                        + (["group_id"] if grouped else []))
         for r in rows:
             if "grade" in r:
                 grade = r["grade"]
-                writer.writerow([cell(r["student_id"]), cell(r["question_name"]), grade["points"],
-                                 grade["max_points"], cell(grade["feedback"]), grade["model"]])
+                for sid in r.get("member_ids", [r["student_id"]]):
+                    writer.writerow([cell(sid), cell(r["question_name"]), grade["points"],
+                                     grade["max_points"], cell(grade["feedback"]), grade["model"]]
+                                    + ([r["student_id"]] if grouped else []))
 
 
 def collect(layout, raw, out):
@@ -142,6 +146,8 @@ def collect(layout, raw, out):
             if q["type"] == "diagram":
                 record["template"] = q["template"]
                 record["possibly_blank"] = not record["missing_pages"] and not raw["ink"][sid][name]
+            if "members" in student:
+                record["member_ids"] = [m["id"] for m in student["members"]]
             rows.append(record)
     save(out, rows)
     return rows
