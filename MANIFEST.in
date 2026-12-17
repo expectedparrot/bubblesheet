@@ -1,19 +1,5 @@
-include example/build_example.py example/survey.json example/key.json example/roster.json
-include skills/bubblesheet/SKILL.md
-include skills/bubblesheet/FIRST_RUN.md
-include skills/bubblesheet/WRITTEN_GRADING.md
-include START.html docs/cli.md docs/workflow.svg docs/logo.png docs/practice.png
-include example/quickstart/numerical-survey.json example/quickstart/numerical-key.json example/quickstart/numerical-rulers.json example/quickstart/numerical.pdf
-include example/quickstart/written-survey.json example/quickstart/written-lines.json example/quickstart/written-key.json example/quickstart/written-rubric.json
-include example/quickstart/written.pdf example/quickstart/written-example.pdf example/quickstart/written-report.md example/quickstart/written-answers.json
-include example/quickstart/survey.json example/quickstart/roster.json example/quickstart/key.json example/quickstart/sample.pdf example/quickstart/inline.pdf
-include tests/smoke.py
-include tests/test_print_upload.py
-include tests/test_peer_feedback.py
-include tests/test_cold_call.py
-include src/bubblesheet/assets/expected-parrot.jpg
-include docs/question-types.md example/quickstart/types-*.json example/quickstart/types.pdf
-include tests/test_question_types.py
-include docs/paper-options.md docs/preflight.md
-include example/quickstart/practice-*.json example/quickstart/practice.pdf
-include example/build_gallery.py docs/gallery/*.png docs/gallery/completed.pdf
+include README.md START.html docs/cli.md
+include skills/bubblesheet/*.md
+include example/quickstart/*.json
+include tests/test_academic.py tools/academic_pilot.py
+prune legacy

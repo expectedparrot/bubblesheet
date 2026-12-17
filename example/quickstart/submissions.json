@@ -1,0 +1,4 @@
+{
+  "D02":{"surplus":65,"price":"It stays the same","explain":"Buyer loses five dollars."},
+  "D01":{"surplus":80,"price":"It stays the same","explain":"Buyer loses $5 and seller gains $5."}
+}

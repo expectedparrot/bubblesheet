@@ -4,21 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bubblesheet"
-version = "0.1.0"
+version = "0.2.0"
 readme = "README.md"
 authors = [{name = "Expected Parrot"}]
-description = "Create paper exams from EDSL surveys and grade local scans or photos collected through Expected Parrot Humanize."
-requires-python = ">=3.10"
-dependencies = ["edsl>=1.0.9", "reportlab", "qrcode", "opencv-python-headless", "pymupdf", "numpy", "zxing-cpp", "pillow"]
+description = "Personalized EDSL exams, answer keys, rubric review and gradebooks for instructors."
+requires-python = ">=3.10,<3.14"
+dependencies = ["edsl[paper] @ git+https://github.com/expectedparrot/edsl.git@d7d35a80f9b6b84cea314b290e185b0bf1a64a51", "PyPDF2>=3"]
 
 [project.urls]
 Homepage = "https://www.expectedparrot.com/"
 Repository = "https://github.com/expectedparrot/bubblesheet"
 Documentation = "https://github.com/expectedparrot/bubblesheet#bubblesheet"
-
-[project.optional-dependencies]
-humanize = []  # Keep existing install commands working. EDSL is now required.
-heic = ["pillow-heif"]
 
 [project.scripts]
 bubblesheet = "bubblesheet.cli:main"
@@ -33,6 +29,9 @@ bubblesheet = "src/bubblesheet"
 "bubblesheet.quickstart" = "example/quickstart"
 
 [tool.setuptools.package-data]
-"bubblesheet" = ["assets/*.jpg"]
 "bubblesheet.guides" = ["*.md"]
 "bubblesheet.quickstart" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

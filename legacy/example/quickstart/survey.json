@@ -1,0 +1,261 @@
+{
+ "questions": [
+  {
+   "question_name": "surplus",
+   "question_text": "A buyer values a logo at $180. A designer would accept as little as $110 to make it. They agree on $150 with no fees. How much total surplus does the trade create?",
+   "question_options": [
+    "$30",
+    "$40",
+    "$70",
+    "$150"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "platform_fee",
+   "question_text": "A platform raises its fee from 10% to 15% of the amount a client pays. The client still pays $200. By how many dollars does the freelancer\u2019s take-home pay fall?",
+   "question_options": [
+    "$10",
+    "$15",
+    "$20",
+    "$30"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "hiring_test",
+   "question_text": "In a randomized test, 24 of 200 clients hire someone on the old search page and 36 of 200 do so on the new page. By how many percentage points does the hiring rate rise?",
+   "question_options": [
+    "3 points",
+    "12 points",
+    "50 points",
+    "6 points"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "auction",
+   "question_text": "Four advertisers bid $14, $21, $18 and $9 for one ad slot in a sealed-bid, second-price auction. There is no reserve price. How much does the winner pay?",
+   "question_options": [
+    "$14",
+    "$18",
+    "$21",
+    "$9"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "opportunity_cost",
+   "question_text": "In one hour, a freelancer can edit 6 photos or transcribe 15 minutes of audio. At constant rates, how many minutes of transcription does the freelancer give up to edit 4 photos?",
+   "question_options": [
+    "4 minutes",
+    "6 minutes",
+    "10 minutes",
+    "15 minutes"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "rate",
+   "question_text": "A freelancer earns $210 for seven hours of work. What is the average hourly rate?",
+   "question_options": [
+    "$25",
+    "$28",
+    "$30",
+    "$35"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "elasticity",
+   "question_text": "A 5% increase in price leads to a 10% fall in quantity demanded. Using these percentage changes, what is the absolute price elasticity of demand?",
+   "question_options": [
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "revenue",
+   "question_text": "A vendor sells 12 ads at $20 each. After cutting the price to $15, the vendor sells 18. How much does total revenue change?",
+   "question_options": [
+    "Up $30",
+    "Down $30",
+    "Up $90",
+    "Down $90"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "median",
+   "question_text": "Five designers quote $100, $60, $250, $90 and $110 for a job. What is the median quote?",
+   "question_options": [
+    "$90",
+    "$100",
+    "$110",
+    "$122"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  },
+  {
+   "question_name": "expected_value",
+   "question_text": "A bidder has a 25% chance of winning a $400 contract. If the bidder loses, the payment is zero. What is the expected payment?",
+   "question_options": [
+    "$25",
+    "$75",
+    "$100",
+    "$300"
+   ],
+   "question_type": "multiple_choice",
+   "edsl_version": "1.0.9",
+   "edsl_class_name": "QuestionBase"
+  }
+ ],
+ "memory_plan": {
+  "survey_question_names": [
+   "surplus",
+   "platform_fee",
+   "hiring_test",
+   "auction",
+   "opportunity_cost",
+   "rate",
+   "elasticity",
+   "revenue",
+   "median",
+   "expected_value"
+  ],
+  "survey_question_texts": [
+   "A buyer values a logo at $180. A designer would accept as little as $110 to make it. They agree on $150 with no fees. How much total surplus does the trade create?",
+   "A platform raises its fee from 10% to 15% of the amount a client pays. The client still pays $200. By how many dollars does the freelancer\u2019s take-home pay fall?",
+   "In a randomized test, 24 of 200 clients hire someone on the old search page and 36 of 200 do so on the new page. By how many percentage points does the hiring rate rise?",
+   "Four advertisers bid $14, $21, $18 and $9 for one ad slot in a sealed-bid, second-price auction. There is no reserve price. How much does the winner pay?",
+   "In one hour, a freelancer can edit 6 photos or transcribe 15 minutes of audio. At constant rates, how many minutes of transcription does the freelancer give up to edit 4 photos?",
+   "A freelancer earns $210 for seven hours of work. What is the average hourly rate?",
+   "A 5% increase in price leads to a 10% fall in quantity demanded. Using these percentage changes, what is the absolute price elasticity of demand?",
+   "A vendor sells 12 ads at $20 each. After cutting the price to $15, the vendor sells 18. How much does total revenue change?",
+   "Five designers quote $100, $60, $250, $90 and $110 for a job. What is the median quote?",
+   "A bidder has a 25% chance of winning a $400 contract. If the bidder loses, the payment is zero. What is the expected payment?"
+  ],
+  "data": {}
+ },
+ "rule_collection": {
+  "question_name_to_index": {
+   "surplus": 0,
+   "platform_fee": 1,
+   "hiring_test": 2,
+   "auction": 3,
+   "opportunity_cost": 4,
+   "rate": 5,
+   "elasticity": 6,
+   "revenue": 7,
+   "median": 8,
+   "expected_value": 9
+  },
+  "rules": [
+   {
+    "current_q": 0,
+    "expression": "True",
+    "next_q": 1,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 1,
+    "expression": "True",
+    "next_q": 2,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 2,
+    "expression": "True",
+    "next_q": 3,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 3,
+    "expression": "True",
+    "next_q": 4,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 4,
+    "expression": "True",
+    "next_q": 5,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 5,
+    "expression": "True",
+    "next_q": 6,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 6,
+    "expression": "True",
+    "next_q": 7,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 7,
+    "expression": "True",
+    "next_q": 8,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 8,
+    "expression": "True",
+    "next_q": 9,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   },
+   {
+    "current_q": 9,
+    "expression": "True",
+    "next_q": 10,
+    "priority": -1,
+    "before_rule": false,
+    "question_name_to_index": {}
+   }
+  ],
+  "num_questions": 10
+ },
+ "question_groups": {},
+ "edsl_version": "1.0.9",
+ "edsl_class_name": "Survey"
+}

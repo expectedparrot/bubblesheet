@@ -1,0 +1,5 @@
+[
+  {"question_name":"surplus","question_type":"numerical","question_text":"A buyer values a concert ticket at ${{ scenario.value }}. The seller's opportunity cost is ${{ scenario.cost }}. What is the total surplus in dollars if they trade?"},
+  {"question_name":"price","question_type":"multiple_choice","question_text":"Suppose the ticket price increases by $5 and the trade still goes through. How does total surplus change?","question_options":["It rises by $5","It falls by $5","It stays the same"]},
+  {"question_name":"explain","question_type":"free_text","question_text":"Explain how the price change affects the buyer and the seller."}
+]

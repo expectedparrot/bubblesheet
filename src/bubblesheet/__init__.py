@@ -1,7 +1,9 @@
-__version__ = "0.1.0"
+"""Instructor tools for EDSL exams."""
 
+__version__ = "0.2.0"
 
-def from_paper(project):
-    """Return native EDSL Results from the last report for a BubbleSheet project."""
-    from .native import from_paper as load
-    return load(project)
+from .exam import prepare
+from .grading import grade, gradebook
+from .collection import register, sync
+
+__all__ = ["prepare", "grade", "gradebook", "register", "sync"]

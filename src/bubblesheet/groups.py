@@ -1,6 +1,8 @@
 """Resolve a roster into shared packets. Scans use packet IDs, grades use member IDs."""
+
 import random
 import secrets
+from itertools import combinations
 
 from .envelope import BubbleError, EXIT_VALIDATION
 
@@ -9,10 +11,45 @@ def invalid(message):
     raise BubbleError("VALIDATION_ERROR", message, exit_code=EXIT_VALIDATION)
 
 
-def plan(roster, previous=None, *, size=None, seed=None, named=None, individual=False):
+def _rotate(teams, history, rng):
+    """Improve a seeded balanced draw by swapping members across teams."""
+
+    def cost(sid, team, skip):
+        return sum(history.get(tuple(sorted((sid, other))), 0) for other in team if other != skip)
+
+    # A bounded search keeps previews fast. Only accept swaps that strictly
+    # reduce the total number of past meetings across all pairs.
+    slots = [(team, i) for team in teams for i in range(len(team))]
+    if history and len(teams) > 1:
+        for _ in range(8):
+            changed = False
+            rng.shuffle(slots)
+            for left, i in slots:
+                a = left[i]
+                before = cost(a, left, a)
+                if not before:
+                    continue
+                for right, j in rng.sample(slots, min(40, len(slots))):
+                    if left is right:
+                        continue
+                    b = right[j]
+                    if cost(a, right, b) + cost(b, left, a) < before + cost(b, right, b):
+                        left[i], right[j] = b, a
+                        changed = True
+                        break
+            if not changed:
+                break
+    return sum(pair in history for team in teams for pair in combinations(sorted(team), 2))
+
+
+def plan(
+    roster, previous=None, *, size=None, seed=None, named=None, individual=False, history=None
+):
     """Return packet owners and the settings used to create them."""
     if seed is not None and size is None:
         invalid("--group-seed requires --group-size.")
+    if history is not None and size is None:
+        invalid("--rotate requires --group-size.")
     if individual:
         return roster, None
     by_id = {s["id"]: s for s in roster}
@@ -21,11 +58,15 @@ def plan(roster, previous=None, *, size=None, seed=None, named=None, individual=
             invalid("--group-size must be at least 2.")
         seed = secrets.randbits(52) if seed is None else seed
         shuffled = sorted(by_id)
-        random.Random(seed).shuffle(shuffled)
+        rng = random.Random(seed)
+        rng.shuffle(shuffled)
         count = (len(roster) + size - 1) // size
         # Deal round-robin to keep the group sizes within one of each other.
-        batches = [(f"Group {i+1}", shuffled[i::count]) for i in range(count)]
+        teams = [shuffled[i::count] for i in range(count)]
         settings = {"mode": "random", "size": size, "seed": seed}
+        if history is not None:
+            settings.update(rotate=True, repeated_pairs=_rotate(teams, history, rng))
+        batches = [(f"Group {i + 1}", team) for i, team in enumerate(teams)]
     elif named is not None:
         if isinstance(named, dict):
             batches = list(named.items())
@@ -39,7 +80,9 @@ def plan(roster, previous=None, *, size=None, seed=None, named=None, individual=
         batches = [(g["name"], [m["id"] for m in g["members"]]) for g in previous["students"]]
         saved = {m["id"]: m["name"] for g in previous["students"] for m in g["members"]}
         if saved != {s["id"]: s["name"] for s in roster}:
-            invalid("The roster changed. Supply --groups FILE, --group-size N or --individual to rebuild.")
+            invalid(
+                "The roster changed. Supply --groups FILE, --group-size N or --individual to rebuild."
+            )
     else:
         return roster, None
 

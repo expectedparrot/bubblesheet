@@ -133,12 +133,13 @@ def build_upload_survey(layout, post_upload_questions=()):
 
 
 # ------------------------------------------------------------------ remote
-def deploy(survey_dict, agent_list_dict, name):
+def deploy(survey_dict, agent_list_dict, name, *, schema=None):
     edsl = _edsl()
     from edsl.coop import Coop
     survey = edsl.Survey.from_dict(survey_dict)
     agents = edsl.AgentList.from_dict(agent_list_dict) if agent_list_dict is not None else None
-    details = _remote(lambda: Coop().create_human_survey(survey=survey, agent_list=agents, human_survey_name=name),
+    details = _remote(lambda: Coop().create_human_survey(survey=survey, agent_list=agents, human_survey_name=name,
+                                                       **({'humanize_schema': schema} if schema else {})),
                       "creating the Humanize survey on Expected Parrot")
     details = dict(details) if isinstance(details, dict) else {"raw": str(details)}
     uuid = details.get("uuid") or details.get("human_survey_uuid")

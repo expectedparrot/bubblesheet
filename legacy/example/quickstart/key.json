@@ -1,0 +1,12 @@
+{
+ "surplus": "$70",
+ "platform_fee": "$10",
+ "hiring_test": "6 points",
+ "auction": "$18",
+ "opportunity_cost": "10 minutes",
+ "rate": "$30",
+ "elasticity": "2",
+ "revenue": "Up $30",
+ "median": "$100",
+ "expected_value": "$100"
+}

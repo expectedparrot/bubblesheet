@@ -1,1 +1,1 @@
-"""Fictional exam inputs bundled with the CLI."""
+"""Example rosters, exams, answer keys and submissions."""

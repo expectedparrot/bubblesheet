@@ -2,6 +2,11 @@
 
 Run `bubblesheet guide` and follow [the exam workflow](SKILL.md).
 
+For a semester, start with `bubblesheet course --project courses/econ --roster roster.csv`
+and use `setup --course courses/econ --project courses/econ/quiz1` with the survey.
+Use `attendance` or `cold-call --least-called` in the course folder for dated instructor
+sheets. Use `course-report` there to refresh the private overview.
+
 For a cold-call list, run `bubblesheet cold-call --roster roster.csv --project DIR`
 and show `data.pdf`. Add `--date YYYY-MM-DD` for a different day. Save `data.project`
 for reading this meeting's marked pages. Skip the exam workflow below.

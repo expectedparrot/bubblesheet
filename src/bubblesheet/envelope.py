@@ -5,6 +5,7 @@
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 not found, 4 auth, 5 validation, 6 remote.
 """
+
 import json
 import sys
 
@@ -19,8 +20,13 @@ class BubbleError(Exception):
 
 
 def emit_ok(data, warnings=None, stream=None):
-    json.dump({"status": "ok", "data": data, "warnings": warnings or []}, stream or sys.stdout,
-              indent=2, default=str, ensure_ascii=False)
+    json.dump(
+        {"status": "ok", "data": data, "warnings": warnings or []},
+        stream or sys.stdout,
+        indent=2,
+        default=str,
+        ensure_ascii=False,
+    )
     (stream or sys.stdout).write("\n")
 
 
@@ -30,5 +36,11 @@ def emit_error(err, stream=None):
         body["suggestion"] = err.suggestion
     if err.details:
         body["details"] = err.details
-    json.dump({"status": "error", "error": body}, stream or sys.stdout, indent=2, default=str, ensure_ascii=False)
+    json.dump(
+        {"status": "error", "error": body},
+        stream or sys.stdout,
+        indent=2,
+        default=str,
+        ensure_ascii=False,
+    )
     (stream or sys.stdout).write("\n")

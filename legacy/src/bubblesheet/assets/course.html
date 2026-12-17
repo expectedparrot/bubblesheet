@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Course overview · BubbleSheet</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:#173331;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1140px;margin:auto;padding:36px 24px}
+header,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{font-size:13px;font-weight:650;color:#116355}
+header strong{letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.04em;line-height:1.13;margin:28px 0 10px}
+p,small{color:#516865}p{margin:6px 0 22px}
+small{display:block;font-size:13px;font-weight:400}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);background:#124e49;border-radius:12px;padding:22px 0;color:white;margin-bottom:30px}
+.stats div{padding:0 24px;border-left:1px solid #ffffff40;font-size:14px;color:#cee6df}
+.stats div:first-child{border:0}
+.stats strong{display:block;color:white;font-weight:600;font-size:28px;line-height:1.3}
+input,select{border:1px solid #bccdc8;border-radius:7px;background:white;color:inherit;padding:10px;font:inherit;max-width:100%}
+input{width:340px}.toolbar{justify-content:start;margin-bottom:14px}
+#count{margin-left:auto;color:#516865;font-size:14px}
+.scroll{overflow:auto;border:1px solid #d8e1dc;border-radius:10px;background:white}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
+th,td{padding:13px 18px;border-bottom:1px solid #dfE7e3;white-space:nowrap}
+tbody tr:last-child td{border:0}
+th{font-size:13px;font-weight:600;background:#e7eeea;color:#3a5954}
+button{font:inherit;font-weight:650;color:#096456;cursor:pointer;padding:0;background:none;border:0;text-align:left}
+button:hover{text-decoration:underline}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b87d1f;outline-offset:2px}
+button[aria-expanded]::before{content:"+";display:inline-block;width:20px}
+button[aria-expanded=true]::before{content:"−"}
+td:first-child small{margin-left:20px}
+.flag{color:#923f1e;font-weight:650;background:#fff2df;padding:3px 8px;border-radius:6px}
+.detail>td{background:#f5faf7;padding:20px 28px;white-space:normal}
+.detail table{background:white;margin:10px 0 16px;font-size:14px}
+.detail th,.detail td{padding:8px 12px}
+footer{font-size:13px;line-height:1.6;margin-top:18px;color:#516865}
+#warning{white-space:pre-wrap;overflow-wrap:anywhere;color:#923f1e}
+@media(max-width:700px){main{padding:22px 14px}.stats{grid-template-columns:1fr 1fr;gap:14px 0}.stats div{padding:0 14px;border:0}th,td{padding:10px}input{width:100%}}
+</style>
+<main>
+<header><strong>BubbleSheet</strong><span>Private · Instructor copy</span></header>
+<h1 id="course"></h1>
+<p id="subtitle"></p>
+<section class="stats" id="stats" aria-label="Course totals"></section>
+<div id="warning"></div>
+<div class="toolbar">
+<input id="search" type="search" placeholder="Find a student by name or ID" aria-label="Find a student by name or ID">
+<select id="filter" aria-label="Filter roster"><option value="all">All students</option><option value="pending">Pending work</option><option value="uncalled">No recorded turns</option></select>
+<span id="count" aria-live="polite"></span>
+</div>
+<div class="scroll"><table aria-label="Student overview"><thead><tr id="headers"></tr></thead><tbody id="rows"></tbody></table></div>
+<footer>Select a name for assignment scores and meeting records. Select a column to sort.<br>
+The objective average uses each assignment’s weight and includes only completed, reviewed answer-key scores.
+Missing work, written grades, peer feedback and participation are excluded. A dash means no score is available.</footer>
+</main>
+<script id="data" type="application/json">COURSE_DATA</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const data=JSON.parse(el("data").textContent);
+const below=new Set(data.below_threshold);
+const pct=n=>n==null?"—":n+"%";
+function add(parent,tag,text){
+  const node=document.createElement(tag);
+  if(text!=null)node.textContent=text;
+  parent.append(node);
+  return node;
+}
+el("course").textContent=data.title;
+const scope=data.selected?"Selected assignments · "+data.assignments.map(a=>a.path).join(", "):data.assignments.length+" assignments";
+el("subtitle").textContent=scope+" · "+(data.meetings.attendance||0)+" attendance sheets · "+(data.meetings.cold_call||0)+" cold-call sheets";
+el("warning").textContent=data.warnings.join("\n");
+const pending=s=>Object.keys(s.pending).length;
+const stats=[
+  [data.students.length,"Enrolled"],
+  [data.students.filter(s=>pending(s)).length,"With pending work"],
+  [data.students.filter(s=>!s.calls).length,"No recorded turns"],
+  data.below==null?[data.students.filter(s=>s.scored).length,"With scores"]:[below.size,"Below "+data.below+"%"]
+];
+for(const [n,label] of stats){
+  const box=add(el("stats"),"div");add(box,"strong",n);add(box,"span",label);
+}
+if(data.below!=null)add(el("filter"),"option","Below "+data.below+"%").value="below";
+const columns=[["Student",s=>s.name],["Objective avg.",s=>s.objective_percent],["Scored",s=>s.scored],
+  ["Pending",pending],["Turns",s=>s.calls],["Last turn",s=>s.last_called],["Absent",s=>s.activity.Absent||0]];
+let sortIndex=0,direction=1;
+const headers=columns.map(([label],i)=>{
+  const th=add(el("headers"),"th");
+  const button=add(th,"button",label);
+  button.onclick=()=>{direction=sortIndex===i?-direction:1;sortIndex=i;render()};
+  return button;
+});
+function detailTable(parent,head,items){
+  const table=add(parent,"table");
+  const row=add(add(table,"thead"),"tr");
+  head.forEach(text=>add(row,"th",text));
+  const body=add(table,"tbody");
+  for(const item of items){
+    const tr=add(body,"tr");
+    item.forEach(text=>add(tr,"td",text));
+  }
+}
+function render(){
+  const query=el("search").value.trim().toLowerCase(), mode=el("filter").value;
+  const visible=data.students.filter(s=>(s.name+" "+s.id).toLowerCase().includes(query)&&
+    (mode==="all"||mode==="pending"&&pending(s)||mode==="below"&&below.has(s.id)||mode==="uncalled"&&!s.calls));
+  const value=columns[sortIndex][1];
+  visible.sort((a,b)=>{
+    const x=value(a),y=value(b);
+    if(x==null||y==null)return Number(x==null)-Number(y==null);
+    return direction*(typeof x==="number"?x-y:x.localeCompare(y));
+  });
+  headers.forEach((btn,i)=>{
+    btn.textContent=columns[i][0]+(i===sortIndex?(direction===1?" ↑":" ↓"):"");
+    btn.parentNode.setAttribute("aria-sort",i===sortIndex?(direction===1?"ascending":"descending"):"none");
+  });
+  el("count").textContent=visible.length+" of "+data.students.length+" students";
+  const rows=el("rows");rows.replaceChildren();
+  for(const s of visible){
+    const tr=add(rows,"tr");
+    const name=add(tr,"td"),button=add(name,"button",s.name);
+    add(name,"small",s.id);
+    const score=add(add(tr,"td"),"span",pct(s.objective_percent));
+    if(below.has(s.id))score.className="flag";
+    add(tr,"td",s.scored);
+    const count=add(add(tr,"td"),"span",pending(s));
+    if(pending(s))count.className="flag";
+    add(tr,"td",s.calls);add(tr,"td",s.last_called||"—");add(tr,"td",s.activity.Absent||0);
+    button.setAttribute("aria-expanded","false");
+    let detail;
+    button.onclick=()=>{
+      if(detail){detail.remove();detail=null;button.setAttribute("aria-expanded","false");return}
+      detail=document.createElement("tr");detail.className="detail";tr.after(detail);
+      button.setAttribute("aria-expanded","true");
+      const panel=add(detail,"td");panel.colSpan=columns.length;
+      const history=data.history[s.id];
+      if(history.scores.length)detailTable(panel,["Assignment","Weight","Status","Objective score"],
+        history.scores.map(([a,w,state,n])=>[a,w,state,pct(n)]));
+      if(history.meetings.length)detailTable(panel,["Date","Activity","Record"],history.meetings);
+      if(!history.scores.length&&!history.meetings.length)add(panel,"span","No records yet.");
+    };
+  }
+}
+el("search").oninput=el("filter").onchange=render;
+render();
+</script>
+</html>

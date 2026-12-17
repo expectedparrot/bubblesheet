@@ -76,6 +76,7 @@ class Project:
         stale = bool(layout and survey and roster) and (
             self.path("sheets", "layout.json").stat().st_mtime
             < max(self.path("survey.json").stat().st_mtime, self.path("roster.json").stat().st_mtime))
+        meeting = next((k for k in ("cold_call", "attendance") if k in (layout or {})), None)
         s = {
             "project": str(self.root),
             "title": meta.get("title"),
@@ -97,7 +98,7 @@ class Project:
                               if q["type"] == "free_text"},
             "work_lines": {q["name"]: q["work_lines"] for q in (layout or {}).get("questions", [])
                            if "work_lines" in q},
-            "has_objective_questions": "peer_feedback" not in (layout or {}) and "cold_call" not in (layout or {}) and any(
+            "has_objective_questions": "peer_feedback" not in (layout or {}) and not meeting and any(
                 q["type"] not in fields.WRITTEN for q in (layout or {}).get("questions", [])),
             "upload_survey_built": self.path("upload", "upload_survey.json").exists() and
                                    (not layout or meta.get("upload_form_id", layout["survey_id"]) == layout["survey_id"]),
@@ -126,8 +127,8 @@ class Project:
             if s["grouping"] and raw["form_id"] == s["form_id"]:
                 s["groups_read"] = s["students_read"]
                 s["students_read"] = sum(len(g["members"]) for g in layout["students"] if raw["pages_seen"][g["id"]])
-        if layout and "cold_call" in layout:
-            s["cold_call"] = layout["cold_call"]["date"]
+        if meeting:
+            s[meeting] = layout[meeting]["date"]
             if raw and raw["form_id"] == s["form_id"]:
                 pages = raw["pages_seen"][layout["students"][0]["id"]]
                 s["students_read"] = sum(q["page"] in pages for q in layout["questions"])
@@ -136,12 +137,13 @@ class Project:
 
     @staticmethod
     def _next(s):
-        if s.get("cold_call"):
+        if s.get("cold_call") or s.get("attendance"):
             if not s["read"] or s["students_read"] != s["students"]:
                 return ["bubblesheet read SCAN.pdf  (include every page of this class meeting)"]
             if s["answers_needing_review"]:
                 return ["bubblesheet review"]
-            return ["Review the class record in results/cold-call.csv."]
+            filename = "attendance.csv" if s.get("attendance") else "cold-call.csv"
+            return [f"Review the class record in results/{filename}."]
         if not s["survey_imported"]:
             return ["Create survey.ep with EDSL, then bubblesheet import-survey --survey survey.ep"]
         if not s["roster_imported"]:

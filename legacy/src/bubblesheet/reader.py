@@ -65,7 +65,7 @@ def load_image(path):
 
 
 # ---------------------------------------------------------------- page geometry
-def straighten(gray, layout):
+def straighten(gray, layout, *, single_card=False):
     """Find the corner markers and warp the page to canonical coordinates.
     Returns (page, None), or (None, reason) when the image should be redone."""
     if max(gray.shape) > MAX_SIDE:
@@ -75,6 +75,8 @@ def straighten(gray, layout):
     best = {}
     for c, i in zip(corners, ids.flatten() if ids is not None else []):
         if str(i) in layout["markers"]:
+            if single_card and int(i) in best:
+                return None, "multiple cards detected (photograph each card separately)"
             area = cv2.contourArea(c)
             if area > best.get(int(i), (0, None))[0]:
                 best[int(i)] = (area, c.reshape(4, 2))
