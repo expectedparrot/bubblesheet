@@ -1,0 +1,47 @@
+--- a/backend/app/routers/human_surveys_paper.py
++++ b/backend/app/routers/human_surveys_paper.py
+@@ -619,6 +619,16 @@
+     try:
+         batch = await upload(db, background, form_uuid, upload_id, file)
+     except HTTPException as exc:
++        if exc.status_code == 429:
++            response = mobile(
++                "Please wait a minute",
++                "<p>This form is receiving many photos. This upload did not go "
++                "through. Keep your photo and try again in one minute.</p>"
++                f'<a href="{retry}">Return to upload</a>',
++                429,
++            )
++            response.headers["Retry-After"] = "60"
++            return response
+         if exc.status_code not in (413, 415):
+             raise
+         return mobile(
+@@ -688,7 +698,7 @@
+     """A random single-upload receipt grants no access to answers, images or tokens."""
+     row = (
+         await db.execute(
+-            select(Batch.pages)
++            select(Batch.pages, Batch.form_id)
+             .join(FormModel, Batch.form_id == FormModel.id)
+             .where(
+                 FormModel.uuid == form_uuid,
+@@ -709,6 +719,18 @@
+         return reply("processing")
+     page = next(iter(row.pages), {})
+     state = page.get("status")
++    if state == "awaiting_online" and page.get("packet") is not None:
++        # Batch state is a snapshot. The browser can finish a packet later.
++        stage = await db.scalar(
++            select(PaperPacketModel.stage).where(
++                PaperPacketModel.form_id == row.form_id,
++                PaperPacketModel.number == page["packet"],
++            )
++        )
++        if stage == "complete":
++            state = "accepted"
++        elif stage in ("expired", "discarded"):
++            state = "unavailable"
+     if state == "accepted":
+         return reply(
+             "accepted",

@@ -1,0 +1,142 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper survey lab · Expected Parrot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f7f2;color:#182f32;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,header{max-width:1280px;margin:auto;padding:0 4%}header,.row,nav,.line,.switch,.buttons{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding-block:19px;border-bottom:1px solid #cdd5cb}b{font-weight:630}small,.tag,.eyebrow,thead{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:1.25px;text-transform:uppercase}
+.logo{display:inline-grid;grid-template-columns:repeat(3,7px);gap:3px;margin-right:12px;vertical-align:middle}.logo i{height:7px;border:1.4px solid #006a5b;border-radius:50%}.logo i:nth-child(2),.logo i:nth-child(4),.logo i:nth-child(9){background:#006a5b}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:Georgia,serif;font-weight:400}h1{font-size:clamp(38px,5vw,66px);line-height:1.1;letter-spacing:-2px;margin:7px 0 12px}
+h2{font-size:30px;letter-spacing:-.7px}h3{font-size:24px}.eyebrow{color:#006c5d}.intro{margin:32px 0 20px;align-items:flex-end}
+p,.muted{color:#506568}button,input,select,a{color:inherit;font:inherit}button,input,select{background:white;border:1px solid #cdd5cb;border-radius:7px;padding:8px 12px;font-size:14px;cursor:pointer}
+button:hover,select:hover{border-color:#2d7565}button:focus-visible,a:focus-visible{outline:3px solid #d38c41}button:disabled{opacity:.45;cursor:default}
+.switch{border-radius:10px;background:#e8ebe4;padding:4px;gap:3px;flex-shrink:0}.switch button{background:none;border:0;font-weight:550}.switch .on,button.dark{background:#143e3d;color:white}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border-top:2px solid;border-bottom:1px solid #cdd5cb;margin:23px 0 14px;padding:17px 0}
+.metric{padding:0 22px;border-left:1px solid #cdd5cb}.metric:first-child{border:0;padding:0}.metric b{display:block;font:42px/1.15 Georgia,serif;font-variant-numeric:tabular-nums}
+.exact{--ink:#106152;--wash:#ddefe6}.review{--ink:#81500c;--wash:#f6e7c6}.retake{--ink:#4e5f7b;--wash:#e2e8f2}.wrong,.ambiguous{--ink:#a4362a;--wash:#fae0d7}
+.metric b,.metric small{color:var(--ink)}.tag{display:inline-block;background:var(--wash);color:var(--ink);padding:4px 8px;border-radius:4px;letter-spacing:.65px}
+#insight{min-height:44px;font-size:15px;max-width:950px}nav{justify-content:flex-start;border-bottom:1px solid #cdd5cb;margin-top:18px;gap:20px}
+nav button{background:none;border:0;padding:10px 1px;border-radius:0;font-size:16px;border-bottom:3px solid transparent;color:#506568}nav .on{border-color:#096554;color:#095c50;font-weight:630}
+.controls{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}input{width:105px}#count{font-size:13px;margin:14px 0}.controls button{background:none}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}.card{padding:0;text-align:left;overflow:hidden;background:#fffefa;box-shadow:0 2px 4px #18373706}.card:hover{box-shadow:0 3px 14px #18373719}.thumb{background:#e4e6df;padding:15px 20px;display:grid;place-items:center;aspect-ratio:1.05;overflow:hidden}.thumb img{max-width:100%;height:100%;width:100%;object-fit:contain;min-height:0;filter:drop-shadow(1px 2px 3px #001a1530)}
+.caption{padding:13px}.caption b{font-size:16px;display:block;margin:10px 0 2px}.caption p{font-size:13px}.bottom{display:flex;justify-content:center;margin:24px}
+footer{margin:36px 0 40px;padding-top:16px;border-top:1px solid #cdd5cb;font-size:13px;color:#4a6164}
+dialog{width:min(1100px,96vw);max-height:94dvh;padding:0;border:0;border-radius:12px;color:inherit;background:#fffefa}dialog::backdrop{background:#0a2326bf}
+.detail{display:grid;grid-template-columns:55% 45%}.preview{display:grid;place-items:center;height:min(85dvh,780px);background:#e1e4de;overflow:auto;padding:20px}
+.preview img{width:100%;height:100%;object-fit:contain;min-height:0;cursor:zoom-in}.preview.zoom{display:block}.preview.zoom img{width:170%;height:auto;cursor:zoom-out}
+aside{padding:22px;max-height:85dvh;overflow:auto}aside h2{margin:18px 0 4px}aside p{margin:9px 0}aside .row{flex-wrap:wrap}.buttons{margin-top:24px;justify-content:flex-start}
+table{width:100%;text-align:left;border-collapse:collapse;margin:18px 0;font-size:14px}td,th{padding:9px 6px;border-bottom:1px solid #ddd}td:first-child{font-weight:560}.diff{color:#a4362a;font-weight:650}
+.note{padding:12px;background:#eef2ec;border-radius:7px;margin-top:12px}article{margin-top:22px}article p{max-width:840px;margin:8px 0 16px}
+.scroll{overflow:auto}#matrix{min-width:720px;border-collapse:separate;border-spacing:4px}#matrix td,#matrix th{border:0;text-align:center;padding:0}#matrix td:first-child{text-align:left;min-width:124px}
+#matrix button{width:100%;border:1px solid transparent;padding:9px 4px;border-radius:4px;font-variant-numeric:tabular-nums}#matrix button:hover{border-color:#173237}.frame{margin-top:8px;display:flex;flex-wrap:wrap;gap:5px}.frame button{padding:5px 9px;background:var(--wash);color:var(--ink)}.frame .active{outline:2px solid #123}
+[hidden]{display:none!important}
+@media(max-width:980px){.cards{grid-template-columns:repeat(3,1fr)}.intro{align-items:flex-start;flex-direction:column}.metric{padding:0 10px}.detail{grid-template-columns:1fr 1fr}}
+@media(max-width:740px){.cards{grid-template-columns:1fr 1fr;gap:9px}.caption{padding:10px}.caption b{font-size:14px}.thumb{padding:8px}.metrics{grid-template-columns:1fr 1fr;gap:14px 4px}.metric{border:0;padding:0}.metric b{font-size:33px}.detail{display:block}.preview{height:48dvh}aside{padding:16px;max-height:none}header small{font-size:9px;letter-spacing:.5px}.tag{font-size:9px}.controls>*{max-width:48%;flex:auto}nav{gap:14px}nav button{font-size:14px}#insight{min-height:0}h2{font-size:26px}.switch button{font-size:13px}.line{flex-wrap:wrap}}
+</style>
+<header><b><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Expected Parrot</b><small>EDSL &nbsp;/&nbsp; Coopr</small></header>
+<main>
+<div class="intro row"><div><div class="eyebrow" id="run"></div><h1>Paper survey lab</h1><p>Explore how the same survey survives different pens, printers and cameras.</p></div>
+<div class="switch"><button class="on" id="base">Current scanner</button><button id="proposed">Extra checks</button></div></div>
+<div id="metrics" class="metrics"></div><p id="insight"></p>
+<nav><button id="browse" class="on">Scan gallery</button><button id="stress">Stress levels</button><button id="summary">Results by group</button></nav>
+<section id="gallery">
+<div class="controls"><select id="group" aria-label="Test group"></select><select id="outcome" aria-label="Outcome"></select><select id="style" aria-label="Mark style"></select><select id="size" aria-label="Size"></select><select id="effect" aria-label="Stressor"></select><input id="search" aria-label="Case number" type="search" inputmode="numeric" placeholder="Case ID"><button id="reset">Reset</button></div>
+<div id="count" class="muted" aria-live="polite"></div><div id="cards" class="cards"></div><div class="bottom"><button id="more">Show more scans</button></div>
+</section>
+<article hidden id="levels"><h2>When does the scan break?</h2><p>Each row varies one effect over ten levels, from mild to severe. Each number is the percentage read exactly without review. Red cells include a silent error. Select a cell for the outcome counts.</p>
+<div class="scroll"><table id="matrix"></table></div><div class="note" id="cell">Select a cell to explore the scans.</div></article>
+<article hidden id="results"><h2>What happened to each form?</h2><div class="scroll"><table id="cohorts"></table></div><p>An unsafe acceptance is a wrong answer or an unresolved conflict that passed without review. A retake means Coopr rejected the image. The extra checks compare the scan with the printed form and flag low contrast around bubbles or unexpected ink beside checkbox labels.</p><h3>Reading the experiment</h3><p>These are deliberately constructed trials. The mix of stress cases cannot predict field performance. Capture tests reuse each sheet at ten levels. Checkboxes, a rating and a skip rule appear on one survey across six print sizes. Review outcomes stop at the point a human would take over.</p></article>
+<footer id="foot"></footer>
+</main>
+<dialog id="modal"><div class="detail"><div class="preview" id="preview"><img id="big" alt="Simulated scan"></div><aside><div class="row"><small id="case"></small><button id="close">Close ×</button></div><div id="info"></div><div class="buttons"><button id="prev">← Previous</button><button id="next">Next →</button><a id="original" target="_blank" rel="noopener">Save JPEG</a></div></aside></div></dialog>
+<script>
+const data=/*DATA*/null;
+const $=id=>document.getElementById(id),rows=data.rows,portable=Object.keys(data.images).length>0,fmt=n=>n.toLocaleString("en-US"),pad=i=>String(i).padStart(5,"0");
+const names={ordinary:"Ordinary",writer:"Respondent behavior",capture:"Capture stress",combined:"Combined stress",fill:"Filled bubbles",label:"Circled text",circle:"Circled bubbles",tick:"Checkmarks",cross:"Crosses",offset:"Off-center fills",ignored_skip:"Ignored skip rule",blank:"Optional blanks",faint:"Faint pencil",double:"Double mark",correction:"Changed answer",wrong:"Wrong",ambiguous:"Conflict",exact:"Exact",review:"Review",retake:"Retake",toner:"Low toner",bleed:"Ink bleed",copy:"Photocopy",scale:"Print scaling",tilt:"Perspective",shadow:"Shadow",glare:"Glare",bow:"Page curl",fold:"Folded corner",motion:"Motion blur",compression:"Compression",resolution:"Resizing",letter:"Letter",a4:"A4",a5:"A5","4x6":"4 × 6 in","5x7":"5 × 7 in","half-letter":"Half Letter",phone:"Phone",flatbed:"Flatbed"};
+const desc=s=>names[s]||s,groups=["ordinary","writer","capture","combined"],effects=[...new Set(rows.filter(r=>r.group==="capture").map(r=>Object.keys(r.effects)[0]))],unsafe=o=>["wrong","ambiguous"].includes(o);
+const sample=rows.filter(r=>!portable||r.id in data.images),lead=[0,43,2665,42,3192,1007,45,48,1853,5994,5,49];
+const ordered=[...lead.map(i=>rows[i]).filter(r=>r&&(!portable||r.id in data.images)),...sample.filter(r=>!lead.includes(r.id))];
+let mode="outcome",limit=12,found=[],current=null,levelFilter=null;
+const img=r=>portable?data.images[r.id]:"images/"+pad(r.id)+".jpg";
+const badge=o=>'<span class="tag '+o+'">'+desc(o)+'</span>';
+const title=r=>r.group==="capture"?desc(Object.keys(r.effects)[0])+" · Level "+Math.round(Object.values(r.effects)[0]*10):desc(r.style);
+const tally=a=>["exact","review","retake","unsafe"].map(n=>a.filter(r=>n==="unsafe"?unsafe(r[mode]):r[mode]===n).length);
+const filters=["group","outcome","style","size","effect"];
+function options(id,label,items){$(id).innerHTML='<option value="">'+label+'</option>'+items.map(v=>'<option value="'+v+'">'+desc(v)+'</option>').join("")}
+options("group","All groups",groups);options("outcome","All outcomes",["exact","review","retake","wrong","ambiguous"]);options("style","All marks",[...new Set(sample.map(r=>r.style))]);options("size","All sizes",[...new Set(sample.map(r=>r.size))]);options("effect","All effects",effects);
+$("run").textContent=fmt(rows.length)+" synthetic forms  /  Seed "+data.seed;
+$("foot").textContent=(portable?"Portable gallery with "+sample.length+" resized examples. ":"Local gallery with full-resolution JPEGs. ")+"Counts cover the whole run. Extra checks are experimental and run offline. Images are shown upright. No real respondents or live collection links.";
+function dashboard(){
+ const counts=tally(rows),ordinary=rows.filter(r=>r.group==="ordinary"),normal=tally(ordinary),bad=rows.filter(r=>unsafe(r.outcome)),caught=bad.filter(r=>r.guard.length),cost=rows.filter(r=>r.outcome==="exact"&&r.guard.length);
+ $("metrics").innerHTML=counts.map((n,i)=>'<div class="metric '+["exact","review","retake","wrong"][i]+'"><small>'+["Exact reads","Human review","Retakes","Unsafe accepts"][i]+'</small><b>'+fmt(n)+'</b></div>').join("");
+ $("insight").textContent=mode==="outcome"?fmt(normal[0])+" of "+fmt(ordinary.length)+" ordinary forms matched exactly. "+normal[2]+" needed a retake. Across all groups, "+bad.length+" accepted scans contained a wrong answer or a conflict.":caught.length+" of "+bad.length+" unsafe acceptances moved to review, along with "+cost.length+" correct reads. "+cost.filter(r=>r.group==="ordinary").length+" extra reviews came from ordinary forms.";
+ $("cohorts").innerHTML="<thead><tr><th>Group</th><th>Forms</th><th>Exact</th><th>Review</th><th>Retake</th><th>Unsafe</th></tr></thead>"+groups.map(g=>{let a=rows.filter(r=>r.group===g);return "<tr><td>"+desc(g)+"</td>"+[a.length,...tally(a)].map(n=>"<td>"+fmt(n)+"</td>").join("")+"</tr>"}).join("");
+ for(let id of ["base","proposed"]){let active=(id==="base")===(mode==="outcome");$(id).classList.toggle("on",active);$(id).setAttribute("aria-pressed",active)}
+ matrix();filter();
+}
+function tab(id){for(let [a,b] of [["browse","gallery"],["stress","levels"],["summary","results"]]){$(b).hidden=a!==id;$(a).classList.toggle("on",a===id)}}
+for(let id of ["browse","stress","summary"])$(id).onclick=()=>tab(id);
+function filter(){
+ const q=$("search").value.replace(/^#/,"").trim();
+ found=ordered.filter(r=>(!q||r.id===Number(q))&&filters.every(id=>!$(id).value||(id==="effect"?$(id).value in r.effects:(id==="outcome"?r[mode]:r[id])===$(id).value))&&(!levelFilter||r.effects[$("effect").value]===levelFilter/10));
+ limit=12;$("cards").innerHTML="";render(0);
+}
+function render(from){
+ $("count").textContent=fmt(found.length)+(portable?" examples":" scans")+(levelFilter?" at level "+levelFilter:"")+(found.length?" · Select a scan to compare answers":" · Try resetting the filters");
+ for(let r of found.slice(from,limit)){
+ let b=document.createElement("button");b.className="card";b.innerHTML='<div class="thumb"><img loading="lazy" alt="" style="transform:rotate('+r.rotation+'deg)" src="'+img(r)+'"></div><div class="caption"><div class="line">'+badge(r[mode])+'<small>#'+pad(r.id)+'</small></div><b>'+title(r)+'</b><p>'+desc(r.size)+' · '+desc(r.device)+' · '+r.stock+'</p></div>';b.onclick=()=>openCase(r.id);$("cards").append(b)}
+ $("more").hidden=limit>=found.length;
+}
+$("more").onclick=()=>{limit+=12;render(limit-12)};
+for(let id of [...filters,"search"])$(id).oninput=()=>{levelFilter=null;filter()};
+function reset(){for(let id of [...filters,"search"])$(id).value="";levelFilter=null;filter()}
+$("reset").onclick=reset;
+$("base").onclick=()=>{mode="outcome";dashboard()};$("proposed").onclick=()=>{mode="proposed";dashboard()};
+function matrix(){
+ const levels=Array.from({length:10},(_,i)=>i+1);
+ $("cell").textContent="Select a cell to explore the counts.";
+ $("matrix").innerHTML="<thead><tr><th>Effect</th>"+levels.map(n=>"<th>"+n+"</th>").join("")+"</tr></thead>";
+ for(let e of effects){
+ const tr=$("matrix").insertRow();tr.insertCell().textContent=desc(e);
+ for(let n of levels){
+ const a=rows.filter(r=>r.group==="capture"&&r.effects[e]===n/10),[good,review,retry,bad]=tally(a),rate=Math.round(100*good/a.length);
+ const btn=document.createElement("button");btn.textContent=a.length?rate+"%":"–";btn.disabled=!a.length;
+ btn.style.background=bad?"#f3b9ac":rate>=98?"#c4e5d9":rate>=80?"#dcece4":rate>=40?"#f8e1ac":"#e7e4df";
+ const msg=desc(e)+", level "+n+" · "+a.length+" forms · "+good+" exact · "+review+" review · "+retry+" retake · "+bad+" unsafe";
+ btn.title=msg;btn.setAttribute("aria-label",msg);
+ btn.onclick=()=>{
+ $("cell").textContent=msg+" ";
+ if(a.some(r=>!portable||r.id in data.images)){const view=document.createElement("button");view.textContent="See scans →";view.onclick=()=>{reset();$("group").value="capture";$("effect").value=e;levelFilter=n;filter();tab("browse")};$("cell").append(view)}
+ };tr.insertCell().append(btn)}
+ }
+}
+function value(v){return Array.isArray(v)?v.join(", ")||"Blank":v??"Blank"}
+function openCase(id){
+ const r=rows[id];current=id;
+ $("preview").classList.remove("zoom");$("big").src=img(r);$("big").style.transform="rotate("+r.rotation+"deg)";$("original").href=img(r);$("original").download=pad(id)+".jpg";
+ $("case").textContent="Case "+pad(id)+" / "+desc(r.group);
+ let reasons=r.guard.map(s=>s==="outline"?"A printed bubble has low contrast.":"Extra ink appears beside a checkbox label.").join(" ");
+ let extra=Object.entries(r.effects).map(([k,v])=>desc(k)+" "+Math.round(v*100)+"%").join(" · ");
+ $("info").innerHTML='<h2>'+title(r)+'</h2><p>'+[desc(r.size),desc(r.device),r.stock,r.height+" px","JPEG "+r.quality].join(" · ")+'</p>'+(extra?'<p>'+extra+'</p>':'')+
+ '<div class="line">Current scanner '+badge(r.outcome)+'</div><div class="line" style="margin-top:6px">Extra checks '+badge(r.proposed)+'</div>'+
+ '<table><thead><tr><th>Question</th><th>Intended</th><th>Scan</th></tr></thead>'+["attend","rating","topics"].map((k,j)=>{
+ let v=r.expected[k],a=r.read?.[k],display=value(v);
+ if(k==="rating"&&["correction","double"].includes(r.style))display=v+" and "+(v%5+1)+(r.style==="correction"?" crossed out":"");
+ return '<tr><td>'+["Attended","Clarity","Topics"][j]+'</td><td>'+display+'</td><td class="'+(r.read&&JSON.stringify(v)!==JSON.stringify(a)?"diff":"")+'">'+(r.read?value(a):"—")+"</td></tr>"}).join("")+'</table>'+
+ (r.needs_review?'<p>Conflicting marks or a broken skip rule require review.</p>':'')+
+ (Object.keys(r.issues).length?'<p>'+[...new Set(Object.values(r.issues))].join(" ")+'</p>':'')+
+ (reasons?'<p class="note">'+reasons+' The experimental check requests review.</p>':'')+
+ (r.group==="capture"?'<small>Same sheet · levels</small><div class="frame" id="frames"></div>':'');
+ if(r.group==="capture")for(let v of sample.filter(v=>v.group==="capture"&&v.pair===r.pair)){
+ const b=document.createElement("button");b.textContent=Math.round(Object.values(v.effects)[0]*10);b.className=v[mode]+(v.id===id?" active":"");b.onclick=()=>openCase(v.id);$("frames").append(b)}
+ const pos=found.findIndex(v=>v.id===id);
+ $("prev").disabled=pos<1;$("next").disabled=pos<0||pos===found.length-1;
+ if(!$("modal").open)$("modal").showModal();
+}
+function move(by){const i=found.findIndex(v=>v.id===current);if(i>=0&&found[i+by])openCase(found[i+by].id)}
+$("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);
+$("close").onclick=()=>$("modal").close();
+$("modal").onclick=e=>{if(e.target===$("modal"))$("modal").close()};
+$("modal").onkeydown=e=>{if(e.key==="ArrowRight")move(1);else if(e.key==="ArrowLeft")move(-1)};
+$("big").onclick=()=>$("preview").classList.toggle("zoom");
+dashboard();
+</script></html>
